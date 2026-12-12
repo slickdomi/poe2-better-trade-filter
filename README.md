@@ -8,6 +8,11 @@ A companion filter builder for the [Path of Exile 2 trade site](https://pathofex
 - `packages/web` is a static React + TypeScript SPA that reads that file and builds the search step by step.
 - The "open in official trade site" button builds the query and gzip/base64url-encodes it directly into a `pathofexile2.com/trade/search/poe2/{league}/{blob}` URL — the same mechanism the official site's own "search for similar items" link uses. (The site moved there from `pathofexile.com/trade2` with the Conquerors of Wraeclast release; the data API the pipeline reads, `pathofexile.com/api/trade2/data/*`, did not move.) No backend or server-side proxy is involved.
 - The **Regex generator** tab reuses the same category → modifier pipeline to build an in-game search string (stash/vendor search box) instead of a trade link (`packages/web/src/lib/regex.ts`). Each modifier is matched by the shortest slice of its text no other eligible modifier contains, to stay under the 250-character limit. Saved regexes are their own pool, separate from saved trade queries, with their own export/import files.
+- **Saved data across league updates** (`packages/web/src/lib/previousLeague.ts`): each saved query and regex records the leagues the game data was for when it was saved. After a data update for a new league, older entries are marked "Previous league", and so is anything saved before this was recorded.
+  - They still load. Modifiers, base types, item types and item properties the new data no longer has are left out, and an ended league switches to the current one (Hardcore to Hardcore).
+  - The saved entry itself is never rewritten.
+  - Shared links from an older league load the same way.
+  - `src/lib/fixtures/` holds saved data exported with the Forbidden Rites / Runes of Aldur data. Tests check that it still imports, loads and builds a search against whatever data ships. When a league's data is replaced, add an export from the outgoing league there.
 
 ## Data sources & attribution
 

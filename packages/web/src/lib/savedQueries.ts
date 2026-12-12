@@ -1,4 +1,6 @@
-import type { QuerySnapshot, RegexSnapshot } from "../state/types";
+import filtersJson from "../data/filters.json";
+import type { FiltersData, QuerySnapshot, RegexSnapshot } from "../state/types";
+import { currentDataLeagues } from "./previousLeague";
 import {
   isQuerySnapshotShape,
   isRegexSnapshotShape,
@@ -16,6 +18,12 @@ export type SavedEntry<S extends object> = S & {
   savedAt: string;
   /** Which folder this lives in, or `null` for the top level. */
   folderId: string | null;
+  /**
+   * The temporary leagues the app's game data was for when this was saved
+   * (see lib/previousLeague.ts). Absent on everything saved before this was
+   * recorded, which is all older data.
+   */
+  dataLeagues?: string[];
 };
 
 export type SavedQuery = SavedEntry<QuerySnapshot>;
@@ -46,6 +54,8 @@ interface SavedQueryStoreSpec<S extends object> {
   isSnapshotShape: (value: unknown) => value is S;
   /** Copies exactly the snapshot's own fields off `input` (which also carries a name, folder, ...) and stamps its schema version. */
   toVersionedSnapshot: (input: S) => S & { v: number };
+  /** Stamped onto every entry saved from now on — the current data's leagues. */
+  dataLeagues: string[];
 }
 
 export interface SavedQueryStore<S extends object> {
@@ -134,11 +144,18 @@ export function createSavedQueryStore<S extends object>(spec: SavedQueryStoreSpe
     return typeof q.id === "string" && typeof q.name === "string";
   }
 
-  /** Migrates the snapshot-shaped fields, then defaults `folderId` — the one entry-only field that predates folders — for anything still missing it. */
+  /**
+   * Migrates the snapshot-shaped fields, then defaults `folderId` — the one
+   * entry-only field that predates folders — for anything still missing it.
+   * A malformed `dataLeagues` is dropped, leaving the entry treated as
+   * saved against older data, rather than rejecting the entry.
+   */
   function migrateRecord(raw: unknown): unknown {
     const migrated = spec.migrateSnapshotFields(raw);
     if (!migrated || typeof migrated !== "object") return migrated;
-    return { folderId: null, ...migrated };
+    const { dataLeagues, ...rest } = migrated as { dataLeagues?: unknown };
+    const validLeagues = Array.isArray(dataLeagues) && dataLeagues.every((l) => typeof l === "string");
+    return { folderId: null, ...rest, ...(validLeagues ? { dataLeagues } : {}) };
   }
 
   // See lib/versionedStore.ts for the migration convention these specs follow.
@@ -179,6 +196,7 @@ export function createSavedQueryStore<S extends object>(spec: SavedQueryStoreSpe
         name: input.name,
         savedAt: new Date().toISOString(),
         folderId: input.folderId ?? null,
+        dataLeagues: spec.dataLeagues,
       } as SavedEntry<S>;
       writeAll([...readAll(), entry]);
       return entry;
@@ -270,12 +288,16 @@ export function createSavedQueryStore<S extends object>(spec: SavedQueryStoreSpe
   };
 }
 
+/** The leagues the bundled game data is for; see lib/previousLeague.ts. */
+const DATA_LEAGUES = currentDataLeagues(filtersJson as FiltersData);
+
 export const tradeQueryStore = createSavedQueryStore<QuerySnapshot>({
   kind: "trade",
   queriesKey: "poe2-better-trade:saved-queries",
   foldersKey: "poe2-better-trade:saved-query-folders",
   exportFilePrefix: "poe2-better-trade-saved-queries",
   migrateSnapshotFields: migrateQuerySnapshotFields,
+  dataLeagues: DATA_LEAGUES,
   isSnapshotShape: isQuerySnapshotShape,
   toVersionedSnapshot: (q) =>
     withCurrentSnapshotVersion({
@@ -294,6 +316,7 @@ export const regexQueryStore = createSavedQueryStore<RegexSnapshot>({
   foldersKey: "poe2-better-trade:saved-regex-folders",
   exportFilePrefix: "poe2-better-trade-saved-regexes",
   migrateSnapshotFields: migrateRegexSnapshotFields,
+  dataLeagues: DATA_LEAGUES,
   isSnapshotShape: isRegexSnapshotShape,
   toVersionedSnapshot: (q) =>
     withCurrentRegexSnapshotVersion({

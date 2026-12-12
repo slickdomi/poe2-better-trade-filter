@@ -22,6 +22,7 @@ import { RegexPage } from "./RegexPage";
 import { pushSharedStateToHistory, readSharedState, type SharedState } from "../lib/shareUrl";
 import { getDefaultBuyoutPrice, getDefaultStatus } from "../lib/defaultTradeOptions";
 import { tradeQueryStore, type SavedQuery } from "../lib/savedQueries";
+import { checkSavedEntry, snapshotForCurrentData } from "../lib/previousLeague";
 
 const data = filtersJson as FiltersData;
 const DEFAULT_LEAGUE = data.leagues[0]?.id ?? "Standard";
@@ -64,7 +65,9 @@ export function App() {
   const [buyoutPrice, setBuyoutPrice] = useState<BuyoutPriceValue>({ currency: "" });
   const { derived } = pipeline;
 
-  function handleLoadQuery(query: QuerySnapshot) {
+  /** A saved query or shared link, possibly from a previous league: loaded minus what the current data no longer has, in a league that's still running. */
+  function handleLoadQuery(saved: QuerySnapshot) {
+    const query = snapshotForCurrentData(saved, data);
     pipeline.loadSteps(query.steps, {
       enforceAffixCap: query.enforceAffixCap,
       includeUniqueMods: query.includeUniqueMods ?? false,
@@ -109,9 +112,10 @@ export function App() {
           setBuyoutPrice(getDefaultBuyoutPrice() ?? { currency: "" });
         }
         if (shared.regex) {
-          regexPipeline.loadSteps(shared.regex.steps, {
-            enforceAffixCap: shared.regex.enforceAffixCap,
-            includeUniqueMods: shared.regex.includeUniqueMods,
+          const regex = snapshotForCurrentData(shared.regex, data);
+          regexPipeline.loadSteps(regex.steps, {
+            enforceAffixCap: regex.enforceAffixCap,
+            includeUniqueMods: regex.includeUniqueMods,
           });
         } else {
           regexPipeline.loadSteps([], { enforceAffixCap: true, includeUniqueMods: false });
@@ -259,6 +263,7 @@ export function App() {
                   canSave={pipeline.steps.length > 0}
                   describe={describeSavedQuery}
                   onLoad={handleLoadQuery}
+                  check={(q) => checkSavedEntry(q, data)}
                 />
               </div>
 

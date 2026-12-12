@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import type { SavedEntry, SavedQueryFolder, SavedQueryStore } from "../lib/savedQueries";
+import type { SavedEntryCheck } from "../lib/previousLeague";
 
 interface Props<S extends object> {
   /** Which pool this panel reads and writes — each tab has its own. */
@@ -11,7 +12,10 @@ interface Props<S extends object> {
   canSave: boolean;
   /** The one-line summary shown under an entry's name. */
   describe: (entry: SavedEntry<S>) => string;
+  /** Loads the entry against the current data, leaving out what no longer exists. */
   onLoad: (entry: SavedEntry<S>) => void;
+  /** Whether an entry is from a previous league, and what loading it changes. */
+  check: (entry: SavedEntry<S>) => SavedEntryCheck;
 }
 
 // Custom dataTransfer types, not "text/plain" — folders and queries need to
@@ -22,8 +26,18 @@ const FOLDER_MIME = "application/x-poe2bt-saved-folder";
 /** Sentinel for the top-level drop target — never a real folder id (those are UUIDs). */
 const ROOT_ID = "root";
 
-export function SavedQueriesPanel<S extends object>({ store, noun, snapshot, canSave, describe, onLoad }: Props<S>) {
+export function SavedQueriesPanel<S extends object>({
+  store,
+  noun,
+  snapshot,
+  canSave,
+  describe,
+  onLoad,
+  check,
+}: Props<S>) {
   const [name, setName] = useState("");
+  /** What the last Load left out or changed, shown until the next save or load. */
+  const [loadNotice, setLoadNotice] = useState<string | null>(null);
   const [queries, setQueries] = useState(store.list);
   const [folders, setFolders] = useState(store.listFolders);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -73,7 +87,14 @@ export function SavedQueriesPanel<S extends object>({ store, noun, snapshot, can
     if (!trimmed) return;
     store.save({ ...snapshot, name: trimmed });
     setName("");
+    setLoadNotice(null);
     refresh();
+  }
+
+  function handleLoad(q: SavedEntry<S>) {
+    const { changes } = check(q);
+    onLoad(q);
+    setLoadNotice(changes.length > 0 ? `Loaded "${q.name}": ${changes.join("; ")}.` : null);
   }
 
   function handleDelete(id: string) {
@@ -187,8 +208,17 @@ export function SavedQueriesPanel<S extends object>({ store, noun, snapshot, can
   }
 
   function renderQuery(q: SavedEntry<S>) {
+    const { previousLeague, changes } = check(q);
+    const previousLeagueTitle = `Saved with an earlier league's game data. It still loads${
+      changes.length > 0 ? `, but ${changes.join("; ")}` : ""
+    }.`;
     return (
-      <li key={q.id} className={`saved-query-item${draggingId === q.id ? " saved-query-dragging" : ""}`}>
+      <li
+        key={q.id}
+        className={`saved-query-item${draggingId === q.id ? " saved-query-dragging" : ""}${
+          previousLeague ? " saved-query-previous" : ""
+        }`}
+      >
         <span
           className="drag-handle"
           draggable
@@ -202,11 +232,18 @@ export function SavedQueriesPanel<S extends object>({ store, noun, snapshot, can
           onDragEnd={handleDragEnd}
         />
         <div className="saved-query-info">
-          <span className="saved-query-name">{q.name}</span>
+          <div className="saved-query-title">
+            <span className="saved-query-name">{q.name}</span>
+            {previousLeague && (
+              <span className="saved-query-previous-badge" title={previousLeagueTitle}>
+                Previous league
+              </span>
+            )}
+          </div>
           <span className="saved-query-meta">{describe(q)}</span>
         </div>
         <div className="saved-query-actions">
-          <button type="button" onClick={() => onLoad(q)}>
+          <button type="button" onClick={() => handleLoad(q)}>
             Load
           </button>
           <button type="button" onClick={() => handleDelete(q.id)} title={`Delete this saved ${noun.singular}`}>
@@ -325,6 +362,7 @@ export function SavedQueriesPanel<S extends object>({ store, noun, snapshot, can
         />
       </div>
       {importError && <p className="error">{importError}</p>}
+      {loadNotice && <p className="hint saved-query-load-notice">{loadNotice}</p>}
 
       {queries.length === 0 && folders.length === 0 ? (
         <p className="hint">No saved {noun.plural} yet.</p>

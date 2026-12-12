@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "kind": "regex",
+  "exportedAt": "2026-11-20T18:04:30.000Z",
+  "folders": [
+    { "id": "5d2e7b4a-0001-4000-8000-000000000001", "name": "Mapping", "parentId": null, "createdAt": "2026-10-02T09:05:00.000Z" }
+  ],
+  "queries": [
+    {
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "armour.gloves" },
+        { "kind": "stat", "statId": "explicit.stat_242637938" },
+        { "kind": "stat", "statId": "explicit.stat_3299347043", "min": 60 },
+        { "kind": "stat", "statId": "explicit.stat_3372524247" }
+      ],
+      "v": 1,
+      "id": "5d2e7b4a-0002-4000-8000-000000000002",
+      "name": "Gloves: bleed chance, life, fire res",
+      "savedAt": "2026-10-04T20:20:00.000Z",
+      "folderId": null
+    },
+    {
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "map.waystone" },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_packsize", "value": { "min": 15 } },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_experience", "value": { "min": 10 } },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_revives", "value": { "min": 1 } }
+      ],
+      "v": 1,
+      "id": "5d2e7b4a-0003-4000-8000-000000000003",
+      "name": "Waystones: pack size, experience, revives",
+      "savedAt": "2026-10-20T08:50:00.000Z",
+      "folderId": "5d2e7b4a-0001-4000-8000-000000000001"
+    },
+    {
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "jewel" },
+        { "kind": "stat", "statId": "explicit.stat_1135928777", "min": 4 }
+      ],
+      "v": 1,
+      "id": "5d2e7b4a-0004-4000-8000-000000000004",
+      "name": "Jewel: crossbow attack speed",
+      "savedAt": "2026-11-01T11:00:00.000Z",
+      "folderId": null
+    }
+  ]
+}

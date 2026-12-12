@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "kind": "trade",
+  "exportedAt": "2026-11-20T18:04:11.000Z",
+  "folders": [
+    { "id": "8a3c1f0e-0001-4000-8000-000000000001", "name": "Endgame", "parentId": null, "createdAt": "2026-10-02T09:00:00.000Z" }
+  ],
+  "queries": [
+    {
+      "league": "Runes of Aldur",
+      "status": "securable",
+      "buyoutPrice": { "currency": "exalted", "max": 40 },
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "armour.gloves" },
+        { "kind": "stat", "statId": "explicit.stat_242637938", "min": 20 },
+        { "kind": "stat", "statId": "explicit.stat_3299347043", "min": 60 },
+        { "kind": "stat", "statId": "explicit.stat_3372524247", "min": 30 },
+        { "kind": "misc", "group": "reqFilters", "filterId": "lvl", "value": { "max": 70 } }
+      ],
+      "v": 1,
+      "id": "8a3c1f0e-0002-4000-8000-000000000002",
+      "name": "Gloves: bleed chance, life, fire res",
+      "savedAt": "2026-10-04T20:15:00.000Z",
+      "folderId": null
+    },
+    {
+      "league": "HC Forbidden Rites",
+      "status": "online",
+      "buyoutPrice": { "currency": "" },
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "armour.chest" },
+        { "kind": "itemName", "name": "Armoured Vest" },
+        { "kind": "stat", "statId": "explicit.stat_3299347043", "min": 100 },
+        { "kind": "statSection", "sectionId": "8a3c1f0e-0003-4000-8000-000000000003", "type": "count", "min": 1 },
+        { "kind": "stat", "statId": "explicit.stat_3372524247", "sectionId": "8a3c1f0e-0003-4000-8000-000000000003", "min": 30 },
+        { "kind": "stat", "statId": "explicit.stat_4220027924", "sectionId": "8a3c1f0e-0003-4000-8000-000000000003", "min": 30 }
+      ],
+      "v": 1,
+      "id": "8a3c1f0e-0004-4000-8000-000000000004",
+      "name": "HC chest: Armoured Vest, life, any res",
+      "savedAt": "2026-10-11T12:30:00.000Z",
+      "folderId": null
+    },
+    {
+      "league": "Standard",
+      "status": "any",
+      "buyoutPrice": { "currency": "divine", "max": 2 },
+      "enforceAffixCap": true,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "map.waystone" },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_tier", "value": { "min": 15 } },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_packsize", "value": { "min": 20 } },
+        { "kind": "misc", "group": "mapFilters", "filterId": "map_gold", "value": { "min": 15 } }
+      ],
+      "v": 1,
+      "id": "8a3c1f0e-0005-4000-8000-000000000005",
+      "name": "Standard waystones: pack size, gold",
+      "savedAt": "2026-10-20T08:45:00.000Z",
+      "folderId": "8a3c1f0e-0001-4000-8000-000000000001"
+    },
+    {
+      "league": "Forbidden Rites",
+      "status": "securable",
+      "buyoutPrice": { "currency": "" },
+      "enforceAffixCap": false,
+      "includeUniqueMods": false,
+      "steps": [
+        { "kind": "category", "categoryId": "weapon.crossbow" },
+        { "kind": "itemName", "name": "Alloy Crossbow" },
+        { "kind": "stat", "statId": "explicit.stat_1509134228", "min": 150 },
+        { "kind": "stat", "statId": "explicit.stat_210067635", "min": 15, "disabled": true }
+      ],
+      "v": 1,
+      "id": "8a3c1f0e-0006-4000-8000-000000000006",
+      "name": "Crossbow: physical damage",
+      "savedAt": "2026-11-02T17:10:00.000Z",
+      "folderId": null
+    }
+  ]
+}

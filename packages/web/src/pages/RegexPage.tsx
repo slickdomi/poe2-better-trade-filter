@@ -3,6 +3,7 @@ import type { FiltersData, RegexSnapshot } from "../state/types";
 import type { Pipeline } from "../state/usePipeline";
 import { buildRegex, REGEX_MAP_FILTER_IDS } from "../lib/regex";
 import { regexQueryStore, type SavedRegex } from "../lib/savedQueries";
+import { checkSavedEntry, snapshotForCurrentData } from "../lib/previousLeague";
 import { CategoryChoice } from "../components/CategoryChoice";
 import { ItemNamePicker } from "../components/ItemNamePicker";
 import { WaystonePropertyPanel } from "../components/MiscFilterPanel";
@@ -41,7 +42,9 @@ export function RegexPage({ data, pipeline }: Props) {
     return `${category} · ${statCount} modifier${statCount === 1 ? "" : "s"}`;
   }
 
-  function handleLoad(entry: SavedRegex) {
+  /** Loaded minus what the current data no longer has (it may be from a previous league). */
+  function handleLoad(saved: SavedRegex) {
+    const entry = snapshotForCurrentData(saved, data);
     pipeline.loadSteps(entry.steps, {
       enforceAffixCap: entry.enforceAffixCap,
       includeUniqueMods: entry.includeUniqueMods,
@@ -93,6 +96,7 @@ export function RegexPage({ data, pipeline }: Props) {
             canSave={pipeline.steps.length > 0}
             describe={describeSavedRegex}
             onLoad={handleLoad}
+            check={(entry) => checkSavedEntry(entry, data)}
           />
         </div>
 

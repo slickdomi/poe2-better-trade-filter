@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import filtersJson from "../data/filters.json";
 import { regexQueryStore, tradeQueryStore } from "./savedQueries";
-import type { QuerySnapshot, RegexSnapshot } from "../state/types";
+import { checkSavedEntry, currentDataLeagues } from "./previousLeague";
+import type { FiltersData, QuerySnapshot, RegexSnapshot } from "../state/types";
 
 const {
   createFolder,
@@ -305,5 +307,102 @@ describe("regex store", () => {
     });
     expect(() => regexQueryStore.importFromJson(legacyExport)).toThrow(/Trade tab/);
     expect(importSavedQueriesFromJson(legacyExport)).toEqual({ foldersImported: 0, queriesImported: 1 });
+  });
+});
+
+describe("after a game data update (a new league)", () => {
+  const data = filtersJson as FiltersData;
+  /** A stat id the previous league's data had and the current one doesn't ("#% increased chance to inflict Bleeding"). */
+  const REMOVED_STAT = "explicit.stat_242637938";
+  const PREVIOUS_LEAGUES = ["Forbidden Rites", "HC Forbidden Rites", "Runes of Aldur", "HC Runes of Aldur"];
+
+  /** Writes entries the way the previous app version stored them: same container, same record shape. */
+  function storedByPreviousVersion(key: string, entries: object[]) {
+    localStorage.setItem(key, JSON.stringify({ v: 1, data: entries }));
+  }
+
+  const previousTradeEntry = {
+    ...BASE_SNAPSHOT,
+    league: "Runes of Aldur",
+    steps: [
+      { kind: "category", categoryId: "armour.gloves" },
+      { kind: "stat", statId: REMOVED_STAT, min: 20 },
+    ],
+    v: 1,
+    id: "old-1",
+    name: "Saved last league",
+    savedAt: "2026-10-04T20:15:00.000Z",
+    folderId: null,
+  };
+
+  it("stamps what it saves with the leagues the current data is for", () => {
+    const saved = saveQuery({ ...BASE_SNAPSHOT, name: "This league" });
+    expect(saved.dataLeagues).toEqual(currentDataLeagues(data));
+    expect(saved.dataLeagues).toContain(data.leagues[0].id);
+    expect(regexQueryStore.save({ enforceAffixCap: true, includeUniqueMods: false, steps: [], name: "R" }).dataLeagues).toEqual(
+      currentDataLeagues(data),
+    );
+    expect(checkSavedEntry(listSavedQueries()[0], data).previousLeague).toBe(false);
+  });
+
+  it("keeps a previous league's entries listed and intact, ids the data dropped included, and marks them", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-queries", [previousTradeEntry]);
+    const [entry] = listSavedQueries();
+    expect(entry).toMatchObject({ name: "Saved last league", league: "Runes of Aldur", steps: previousTradeEntry.steps });
+    expect(entry.dataLeagues).toBeUndefined();
+    expect(checkSavedEntry(entry, data).previousLeague).toBe(true);
+  });
+
+  it("marks entries stamped with leagues that have all ended", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-queries", [{ ...previousTradeEntry, dataLeagues: PREVIOUS_LEAGUES }]);
+    const [entry] = listSavedQueries();
+    expect(entry.dataLeagues).toEqual(PREVIOUS_LEAGUES);
+    expect(checkSavedEntry(entry, data).previousLeague).toBe(true);
+  });
+
+  it("renaming, moving or deleting around a previous league's entry never restamps it as current", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-queries", [previousTradeEntry]);
+    const folder = createFolder("Old stuff");
+    renameSavedQuery("old-1", "Renamed");
+    moveQueryToFolder("old-1", folder.id);
+    saveQuery({ ...BASE_SNAPSHOT, name: "New" });
+    const old = listSavedQueries().find((q) => q.id === "old-1")!;
+    expect(old).toMatchObject({ name: "Renamed", folderId: folder.id, steps: previousTradeEntry.steps });
+    expect(checkSavedEntry(old, data).previousLeague).toBe(true);
+    const fresh = listSavedQueries().find((q) => q.name === "New")!;
+    expect(checkSavedEntry(fresh, data).previousLeague).toBe(false);
+  });
+
+  it("previous league's regexes are kept and marked the same way", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-regexes", [
+      { enforceAffixCap: true, includeUniqueMods: false, steps: [{ kind: "stat", statId: REMOVED_STAT }], v: 1, id: "r1", name: "Old regex", savedAt: "2026-10-04T20:20:00.000Z", folderId: null },
+    ]);
+    const [entry] = regexQueryStore.list();
+    expect(entry.steps).toEqual([{ kind: "stat", statId: REMOVED_STAT }]);
+    expect(checkSavedEntry(entry, data)).toEqual({
+      previousLeague: true,
+      changes: ["1 modifier no longer exists and is left out"],
+    });
+  });
+
+  it("export then import keeps each entry's stamp, so a current entry stays current and an old one old", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-queries", [previousTradeEntry]);
+    saveQuery({ ...BASE_SNAPSHOT, name: "This league" });
+    const json = exportSavedQueriesToJson();
+    localStorage.clear();
+
+    importSavedQueriesFromJson(json);
+    const byName = new Map(listSavedQueries().map((q) => [q.name, q]));
+    expect(checkSavedEntry(byName.get("Saved last league")!, data).previousLeague).toBe(true);
+    expect(checkSavedEntry(byName.get("This league")!, data).previousLeague).toBe(false);
+    expect(byName.get("This league")!.dataLeagues).toEqual(currentDataLeagues(data));
+  });
+
+  it("a malformed stamp is dropped, keeping the entry (as from an older league)", () => {
+    storedByPreviousVersion("poe2-better-trade:saved-queries", [{ ...previousTradeEntry, dataLeagues: "Runes of Aldur" }]);
+    const [entry] = listSavedQueries();
+    expect(entry.name).toBe("Saved last league");
+    expect(entry).not.toHaveProperty("dataLeagues");
+    expect(checkSavedEntry(entry, data).previousLeague).toBe(true);
   });
 });

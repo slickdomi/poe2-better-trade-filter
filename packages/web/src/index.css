@@ -1241,6 +1241,36 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.saved-query-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+/* Saved with an earlier league's data: still loads, so only dimmed, plus a badge. */
+.saved-query-previous .saved-query-name,
+.saved-query-previous .saved-query-meta {
+  opacity: 0.6;
+}
+
+.saved-query-previous-badge {
+  font-family: var(--font-heading);
+  font-variant: small-caps;
+  font-size: 0.7rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-sm);
+  background: var(--badge-corrupted-bg);
+  color: var(--badge-corrupted-text);
+  white-space: nowrap;
+  flex: none;
+  cursor: help;
+}
+
+.saved-query-load-notice {
+  margin: 0.3rem 0;
+}
+
 .saved-query-meta {
   font-size: 0.8rem;
   color: var(--text-dim);
