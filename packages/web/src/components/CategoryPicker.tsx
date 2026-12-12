@@ -40,7 +40,8 @@ interface Slot {
  * ids come from the official trade site's own tree (see filters.json), so a
  * few land in visually surprising places — Talisman is grouped with
  * two-handed weapons there, and Focus/Buckler are `armour.*` despite being
- * off-hands. Ids that aren't listed on any slot fall through to the button
+ * off-hands. Trap sits with the two-handed weapons too: the game tags its
+ * bases two-handed, though trade's tree lists it on its own. Ids that aren't listed on any slot fall through to the button
  * rows underneath (BOTTOM_GROUPS, plus an "Other" catch-all), which is where
  * everything that isn't worn on the body belongs.
  */
@@ -51,10 +52,21 @@ const SLOTS: Slot[] = [
     icon: "weapon",
     box: { left: 10.8, top: 3.8, width: 17.7, height: 46.6 },
     menu: [
-      { label: "One-Handed", ids: ["weapon.oneaxe", "weapon.onemace", "weapon.spear", "weapon.onemelee"] },
+      {
+        label: "One-Handed",
+        ids: ["weapon.dagger", "weapon.onesword", "weapon.oneaxe", "weapon.onemace", "weapon.spear", "weapon.onemelee"],
+      },
       {
         label: "Two-Handed",
-        ids: ["weapon.twoaxe", "weapon.twomace", "weapon.warstaff", "weapon.talisman", "weapon.twomelee"],
+        ids: [
+          "weapon.twosword",
+          "weapon.twoaxe",
+          "weapon.twomace",
+          "weapon.warstaff",
+          "weapon.talisman",
+          "weapon.trap",
+          "weapon.twomelee",
+        ],
       },
       { label: "Ranged", ids: ["weapon.bow", "weapon.crossbow", "weapon.ranged"] },
       { label: "Caster", ids: ["weapon.wand", "weapon.sceptre", "weapon.staff", "weapon.caster"] },

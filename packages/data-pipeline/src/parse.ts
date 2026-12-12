@@ -15,6 +15,7 @@ import {
   collectCoveredModIds,
   eligibleModIdsForItemClasses,
   flattenModsByBase,
+  implicitAndUniqueModIdsForItemClasses,
   isRadiusJewelOnlyMod,
   residualEligibleModIds,
   residualEligibleModIdsForBase,
@@ -23,6 +24,8 @@ import { buildPassthroughFilters } from "./equipmentFilters.js";
 import { buildItemNamesByCategory } from "./itemNames.js";
 import { CATEGORY_ITEM_CLASSES } from "./categoryItemClasses.js";
 import { loadPoe2dbGenesisTreeStatIds } from "./poe2db/loadPoe2dbEligibility.js";
+import { loadPoe2dbMods } from "./poe2db/loadPoe2dbMods.js";
+import { POE2DB_MOD_PAGES, poe2dbPageForBase } from "./poe2db/modPages.js";
 import { loadPoe2dbUniqueStatIds } from "./poe2db/loadPoe2dbUniqueEligibility.js";
 import {
   equipmentFilterIdsForCategory,
@@ -36,10 +39,10 @@ import type {
   FiltersOutput,
   RawFilterGroup,
   RepoeBaseItemsFile,
-  RepoeMod,
   RepoeModsByBaseFile,
   RepoeModsFile,
   StatTierGroup,
+  TierMod,
   TradeStatEntry,
   TradeStatGroup,
 } from "./types.js";
@@ -64,7 +67,14 @@ async function loadJson<T>(name: string): Promise<T> {
  */
 const SOURCE_ORDER = ["Base", "Implicit", "Corrupted", "Desecrated", "Essence", "Unique", "Other"];
 
-function sourceForMod(mod: RepoeMod): string {
+/** Currency pools, which poe2db titles itself ("Thrud's Might", ...), sit between Desecrated and Essence. */
+function sourceRank(source: string): number {
+  const index = SOURCE_ORDER.indexOf(source);
+  return index === -1 ? SOURCE_ORDER.indexOf("Desecrated") + 0.5 : index;
+}
+
+function sourceForMod(mod: TierMod): string {
+  if (mod.source) return mod.source;
   // domain "desecrated" mods (Abyssal Lich boss mods) are still ordinary
   // generation_type prefix/suffix rolls, but trade tracks them under their
   // own separate desecrated.stat_XXX id space (like fractured.stat_XXX) —
@@ -88,27 +98,65 @@ function sourceForMod(mod: RepoeMod): string {
   }
 }
 
-function buildTiersForGroup(mods: RepoeMod[]) {
+function buildTiersForGroup(mods: TierMod[]) {
   const counts = new Map<string, number>();
   for (const m of mods) counts.set(m.groups[0] ?? "", (counts.get(m.groups[0] ?? "") ?? 0) + 1);
   const [dominantGroup] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
   const filtered = mods.filter((m) => (m.groups[0] ?? "") === dominantGroup);
 
-  const sorted = [...filtered].sort((a, b) => a.required_level - b.required_level);
-  return {
-    tiers: sorted.map((m, i) => ({
-      tier: sorted.length - i,
-      requiredLevel: m.required_level,
-      min: m.stats[0].min,
-      max: m.stats[0].max,
-    })),
-    generationType: filtered[0]?.generation_type,
-  };
+  // The same tier can arrive twice: from RePoE and from poe2db where an
+  // aggregate category ("armour") mixes classes from both, or as two RePoE
+  // mods with identical rolls. A ladder lists it once.
+  const seenTiers = new Set<string>();
+  const sorted = [...filtered]
+    .sort((a, b) => a.required_level - b.required_level)
+    .filter((m) => {
+      const key = `${m.required_level}:${m.stats[0].min}:${m.stats[0].max}`;
+      return seenTiers.has(key) ? false : (seenTiers.add(key), true);
+    });
+  return sorted.map((m, i) => ({
+    tier: sorted.length - i,
+    requiredLevel: m.required_level,
+    min: m.stats[0].min,
+    max: m.stats[0].max,
+  }));
 }
 
-interface TierInfo {
-  tierGroups: StatTierGroup[];
-  affixType?: "prefix" | "suffix";
+type AffixKind = "prefix" | "suffix";
+
+/** Per category, the slots a stat's mods take: `primary` from plain single-stat affixes, `fallback` from hybrids' lines and essence-only mods. */
+interface AffixEvidenceSets {
+  primary: Set<AffixKind>;
+  fallback: Set<AffixKind>;
+}
+
+/**
+ * A stat's prefix/suffix slot, which the app shows as a badge and counts
+ * against the 3-prefix/3-suffix cap. The game puts the same stat in
+ * different slots on different item types — "+# to Level of all Minion
+ * Skills" is a prefix on a sceptre but a suffix on a helmet — so it's
+ * settled per category: plain single-stat mods decide, and hybrids' lines
+ * (a prefix hybrid with a Movement Speed line) or essence-only mods count
+ * only where there's none. One slot everywhere is written as `affixType`;
+ * otherwise `affixTypeByCategory` lists each category where it's settled,
+ * and the app leaves the stat unknown (out of either count, where a wrong
+ * one would block a valid pick) wherever it isn't.
+ */
+function resolveAffixTypes(
+  byCategory: Map<string, AffixEvidenceSets> | undefined,
+): Pick<TradeStatEntry, "affixType" | "affixTypeByCategory"> {
+  if (!byCategory) return {};
+  const settled: Record<string, AffixKind> = {};
+  let anyConflict = false;
+  for (const [categoryId, { primary, fallback }] of byCategory) {
+    const kinds = primary.size > 0 ? primary : fallback;
+    if (kinds.size === 1) settled[categoryId] = [...kinds][0];
+    else anyConflict = true;
+  }
+  const values = new Set(Object.values(settled));
+  if (values.size === 0) return {};
+  if (values.size === 1 && !anyConflict) return { affixType: [...values][0] };
+  return { affixTypeByCategory: Object.fromEntries(Object.entries(settled).sort(([a], [b]) => a.localeCompare(b))) };
 }
 
 /**
@@ -124,7 +172,10 @@ interface TierInfo {
  * mods into the distinct subsets different categories actually resolve to,
  * so each subset gets its own tier ladder scoped to just those categories.
  */
-function buildTierGroups(modsForStat: Map<string, RepoeMod>, modIdsByCategory: Map<string, Set<string>>): TierInfo {
+function buildTierGroups(
+  modsForStat: Map<string, TierMod>,
+  modIdsByCategory: Map<string, Set<string>>,
+): StatTierGroup[] {
   const modIdsBySource = new Map<string, string[]>();
   for (const [modId, mod] of modsForStat) {
     const source = sourceForMod(mod);
@@ -134,16 +185,10 @@ function buildTierGroups(modsForStat: Map<string, RepoeMod>, modIdsByCategory: M
   }
 
   const tierGroups: StatTierGroup[] = [];
-  let affixType: "prefix" | "suffix" | undefined;
 
   function addGroup(source: string, modIds: string[], categoryIds?: string[]) {
-    const { tiers, generationType } = buildTiersForGroup(modIds.map((id) => modsForStat.get(id)!));
+    const tiers = buildTiersForGroup(modIds.map((id) => modsForStat.get(id)!));
     tierGroups.push({ source, tiers, ...(categoryIds ? { categoryIds } : {}) });
-    // Desecrated mods still occupy a normal prefix/suffix slot (they just
-    // come from a different source), so they count toward the 3/3 cap too.
-    if ((source === "Base" || source === "Desecrated") && (generationType === "prefix" || generationType === "suffix")) {
-      affixType = generationType;
-    }
   }
 
   for (const [source, modIdsForSource] of modIdsBySource) {
@@ -176,13 +221,32 @@ function buildTierGroups(modsForStat: Map<string, RepoeMod>, modIdsByCategory: M
       }
     }
   }
-  tierGroups.sort((a, b) => SOURCE_ORDER.indexOf(a.source) - SOURCE_ORDER.indexOf(b.source));
+  tierGroups.sort((a, b) => sourceRank(a.source) - sourceRank(b.source));
 
-  return { tierGroups, affixType };
+  return tierGroups;
+}
+
+/**
+ * RePoE gives some mods an extra stat fixed at [0..0] next to their real one
+ * — e.g. every Precursor Tablet league mod carries a hidden
+ * "breach_additional_core_league_level" / "ritual_additional_core_league_level"
+ * / ... marker that has no text of its own. Left in, the mod counts as
+ * multi-stat and gets skipped; when RePoE first added these markers, that
+ * silently dropped ~70 tablet mods (map.tablet fell from 67 eligible stats to
+ * 21). Stripped here, once, so every consumer of `mod.stats` sees the real stat.
+ * A mod is left alone if nothing but zero-valued stats would remain.
+ */
+function dropZeroValuedMarkerStats(mods: RepoeModsFile): RepoeModsFile {
+  for (const mod of Object.values(mods)) {
+    if (mod.stats.length < 2) continue;
+    const real = mod.stats.filter((s) => s.min !== 0 || s.max !== 0);
+    if (real.length > 0) mod.stats = real;
+  }
+  return mods;
 }
 
 async function main() {
-  const [tradeStats, tradeFilters, tradeLeagues, tradeItems, baseItems, mods, modsByBase] = await Promise.all([
+  const [tradeStats, tradeFilters, tradeLeagues, tradeItems, baseItems, rawMods, modsByBase] = await Promise.all([
     loadJson<{ result: TradeStatGroup[] }>("trade-stats"),
     loadJson<{ result: RawFilterGroup[] }>("trade-filters"),
     loadJson<{ result: { id: string; text: string }[] }>("trade-leagues"),
@@ -191,6 +255,7 @@ async function main() {
     loadJson<RepoeModsFile>("repoe-mods"),
     loadJson<RepoeModsByBaseFile>("repoe-mods-by-base"),
   ]);
+  const mods = dropZeroValuedMarkerStats(rawMods);
 
   const statIndex = buildTradeStatIndex(tradeStats.result);
   const localVariantByGlobalId = buildLocalVariantIndex(statIndex);
@@ -216,16 +281,47 @@ async function main() {
   const poe2dbUniqueStatIds = await loadPoe2dbUniqueStatIds(RAW_CACHE_DIR, statIndex, baseItems);
   console.log(`poe2db unique-item classes with data: ${poe2dbUniqueStatIds.size}`);
 
+  // The ordinary rollable mods (prefix/suffix, corrupted, desecrated,
+  // essence) of every item class in POE2DB_MOD_PAGES come from poe2db's
+  // per-type pages, not RePoE. poe2db carries the current game text the day
+  // a patch lands, where RePoE has lagged a release by weeks, and its
+  // display text splits per stat, so mods granting several stats (flat
+  // "Adds # to #" damage, hybrids) resolve instead of being skipped. RePoE
+  // still supplies implicits, unique mods, and every class poe2db can't
+  // cover (see modPages.ts).
+  const weaponClasses = new Set(CATEGORY_ITEM_CLASSES.weapon);
+  const armourClasses = new Set(CATEGORY_ITEM_CLASSES.armour.filter((c) => c !== "Quiver"));
+  const poe2db = await loadPoe2dbMods(RAW_CACHE_DIR, statIndex, weaponClasses, armourClasses);
+  const poe2dbUnmatchedTotal = [...poe2db.unmatchedLines.values()].reduce((a, b) => a + b, 0);
+  console.log(
+    `poe2db mod pages: ${poe2db.coveredItemClasses.size} item classes, ${poe2db.matchedLines} lines matched, ` +
+      `${poe2dbUnmatchedTotal} unmatched (${poe2db.unmatchedLines.size} distinct, listed in raw-cache/poe2db-unmatched.txt)`,
+  );
+  for (const slug of poe2db.missingPages) {
+    console.warn(`WARNING: no usable poe2db data for page "${slug}" — its item class falls back to RePoE, which may be stale`);
+  }
+  await writeFile(
+    path.join(RAW_CACHE_DIR, "poe2db-unmatched.txt"),
+    [...poe2db.unmatchedLines.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([line, count]) => `${count}\t${line}`)
+      .join("\n"),
+    "utf8",
+  );
+  /** Stat -> category -> the affix slots its mods take there; see resolveAffixTypes. */
+  const affixEvidence = new Map<string, Map<string, AffixEvidenceSets>>();
+
   /**
    * poe2db's scraped mod text carries no local/global marker (see
    * buildLocalVariantIndex), so a scraped "+# to maximum Energy Shield" on a
    * body armour resolves to trade's *global* id, even though trade indexes
-   * that armour's own Energy Shield under the "(Local)" one. RePoE's stat ids
-   * do carry the distinction, so where a category's RePoE-derived pool landed
-   * on the local twin, that's taken as evidence the category's items are
-   * indexed there and the scraped id is corrected to match. With no such
-   * evidence (the twin never shows up in normal rolls for this category) the
-   * scraped id is left exactly as resolved.
+   * that armour's own Energy Shield under the "(Local)" one. The category's
+   * ordinary-roll pool does make the distinction (RePoE through its stat ids,
+   * poe2db's pages through the per-class rule in resolvePoe2dbText.ts), so
+   * where that pool landed on the local twin, that's taken as evidence the
+   * category's items are indexed there and the scraped id is corrected to
+   * match. With no such evidence (the twin never shows up in normal rolls for
+   * this category) the scraped id is left exactly as resolved.
    */
   const preferLocalVariant = (statId: string, repoeStatIds: Set<string>): string => {
     const localId = localVariantByGlobalId.get(statId);
@@ -242,7 +338,7 @@ async function main() {
   const usedStatIds = new Set<string>();
   // The mod pool behind a stat is mostly shared across every category that
   // resolves to it, so mods are deduped by modId globally here...
-  const statIdToMods = new Map<string, Map<string, RepoeMod>>();
+  const statIdToMods = new Map<string, Map<string, TierMod>>();
   // ...but a handful of stats are actually two+ unrelated item-type-specific
   // pools sharing one displayed id/text (see buildTierGroups' doc comment),
   // so this also tracks exactly which mod ids each individual category
@@ -268,9 +364,12 @@ async function main() {
     }
     categories.push({ id: categoryId, text });
 
+    const poe2dbClasses = repoeClasses.filter((c) => poe2db.coveredItemClasses.has(c));
+    const repoeOnlyClasses = repoeClasses.filter((c) => !poe2db.coveredItemClasses.has(c));
     const modIds = new Set([
-      ...eligibleModIdsForItemClasses(repoeClasses, baseItems, tagKeyToModIds),
-      ...residualEligibleModIds(repoeClasses, baseItems, residualMods),
+      ...eligibleModIdsForItemClasses(repoeOnlyClasses, baseItems, tagKeyToModIds),
+      ...residualEligibleModIds(repoeOnlyClasses, baseItems, residualMods),
+      ...implicitAndUniqueModIdsForItemClasses(poe2dbClasses, baseItems, tagKeyToModIds, mods),
     ]);
     const statIds = new Set<string>();
     // mods_by_base.json's per-base-tag entries include a "unique" bucket:
@@ -279,6 +378,42 @@ async function main() {
     // `statIds`/`eligibility`) so they only surface behind the "show unique
     // modifiers" toggle, not by default.
     const uniqueStatIds = new Set<string>();
+
+    // Feeds buildTierGroups: the mods behind each stat, overall and per category.
+    const recordAffix = (statId: string, kind: AffixKind, strength: keyof AffixEvidenceSets) => {
+      let byCategory = affixEvidence.get(statId);
+      if (!byCategory) {
+        byCategory = new Map();
+        affixEvidence.set(statId, byCategory);
+      }
+      let sets = byCategory.get(categoryId);
+      if (!sets) {
+        sets = { primary: new Set(), fallback: new Set() };
+        byCategory.set(categoryId, sets);
+      }
+      sets[strength].add(kind);
+    };
+
+    const recordTierMod = (modId: string, mod: TierMod, statId: string) => {
+      let modsForStat = statIdToMods.get(statId);
+      if (!modsForStat) {
+        modsForStat = new Map();
+        statIdToMods.set(statId, modsForStat);
+      }
+      modsForStat.set(modId, mod);
+
+      let modIdsByCategory = statCategoryModIds.get(statId);
+      if (!modIdsByCategory) {
+        modIdsByCategory = new Map();
+        statCategoryModIds.set(statId, modIdsByCategory);
+      }
+      let categoryModIdSet = modIdsByCategory.get(categoryId);
+      if (!categoryModIdSet) {
+        categoryModIdSet = new Set();
+        modIdsByCategory.set(categoryId, categoryModIdSet);
+      }
+      categoryModIdSet.add(modId);
+    };
 
     for (const modId of modIds) {
       const mod = mods[modId];
@@ -309,32 +444,34 @@ async function main() {
         matched++;
         // Collected per pool (Base/Corrupted/Implicit) in buildTierGroups
         // below, not merged — each gets its own independent ladder.
-        let modsForStat = statIdToMods.get(resolved.id);
-        if (!modsForStat) {
-          modsForStat = new Map();
-          statIdToMods.set(resolved.id, modsForStat);
+        recordTierMod(modId, mod, resolved.id);
+        // Desecrated mods take an ordinary slot too, just from another source.
+        if (mod.generation_type === "prefix" || mod.generation_type === "suffix") {
+          recordAffix(resolved.id, mod.generation_type, "primary");
         }
-        modsForStat.set(modId, mod);
-
-        let modIdsByCategory = statCategoryModIds.get(resolved.id);
-        if (!modIdsByCategory) {
-          modIdsByCategory = new Map();
-          statCategoryModIds.set(resolved.id, modIdsByCategory);
-        }
-        let categoryModIdSet = modIdsByCategory.get(categoryId);
-        if (!categoryModIdSet) {
-          categoryModIdSet = new Set();
-          modIdsByCategory.set(categoryId, categoryModIdSet);
-        }
-        categoryModIdSet.add(modId);
       } else {
         unmatched++;
       }
     }
 
-    // Snapshot of what RePoE alone resolved to, taken before the poe2db
-    // unions below add to it — that's the pool `preferLocalVariant` treats as
-    // evidence, and it must not shift depending on which union ran first.
+    // poe2db's per-type pages: the ordinary rollable mods of every class
+    // they cover (see loadPoe2dbMods.ts).
+    for (const itemClass of poe2dbClasses) {
+      for (const slug of POE2DB_MOD_PAGES[itemClass]) {
+        for (const m of poe2db.modsBySlug.get(slug) ?? []) {
+          statIds.add(m.statId);
+          usedStatIds.add(m.statId);
+          modIdToStatId.set(m.modId, m.statId);
+          if (m.tierMod) recordTierMod(m.modId, m.tierMod, m.statId);
+          if (m.affixType && m.affixEvidence) recordAffix(m.statId, m.affixType, m.affixEvidence);
+        }
+      }
+    }
+
+    // Snapshot of what the per-mod sources (RePoE's mods, poe2db's pages)
+    // resolved to, taken before the Genesis Tree / unique unions below add
+    // to it — that's the pool `preferLocalVariant` treats as evidence, and it
+    // must not shift depending on which union ran first.
     const repoeStatIds = new Set(statIds);
 
     // Genesis Tree / Otherworldly: union in poe2db's page-confirmed stat
@@ -407,11 +544,21 @@ async function main() {
     for (const base of Object.values(baseItems)) {
       if (!repoeClasses.includes(base.item_class)) continue;
       const statIds = statIdsByName.get(base.name) ?? new Set<string>();
-      const modIds = new Set([
-        ...base.implicits,
-        ...(tagKeyToModIds.get(base.tags.join(",")) ?? []),
-        ...residualEligibleModIdsForBase(base, residualMods),
-      ]);
+      // A poe2db-covered class takes its rollable mods from the base's own
+      // page where the class is split per base (jewels), else from all of
+      // the class's pages; RePoE still adds the base's implicits.
+      const poe2dbSlugs = !poe2db.coveredItemClasses.has(base.item_class)
+        ? undefined
+        : [poe2dbPageForBase(base.item_class, base.name) ?? POE2DB_MOD_PAGES[base.item_class]].flat();
+      const modIds = new Set(
+        poe2dbSlugs
+          ? [...base.implicits, ...poe2dbSlugs.flatMap((slug) => (poe2db.modsBySlug.get(slug) ?? []).map((m) => m.modId))]
+          : [
+              ...base.implicits,
+              ...(tagKeyToModIds.get(base.tags.join(",")) ?? []),
+              ...residualEligibleModIdsForBase(base, residualMods),
+            ],
+      );
       for (const modId of modIds) {
         if (mods[modId]?.generation_type === "unique") continue; // hidden by default, like eligibility above
         const statId = modIdToStatId.get(modId);
@@ -437,16 +584,14 @@ async function main() {
       .filter((e) => usedStatIds.has(e.id))
       .map((e) => {
         const modsForStat = statIdToMods.get(e.id);
-        const { tierGroups, affixType } = modsForStat
-          ? buildTierGroups(modsForStat, statCategoryModIds.get(e.id) ?? new Map())
-          : { tierGroups: [], affixType: undefined };
+        const tierGroups = modsForStat ? buildTierGroups(modsForStat, statCategoryModIds.get(e.id) ?? new Map()) : [];
         return {
           id: e.id,
           text: e.text,
           type: e.type,
           group: g.label,
           tierGroups: tierGroups.length > 0 ? tierGroups : undefined,
-          affixType,
+          ...resolveAffixTypes(affixEvidence.get(e.id)),
         };
       }),
   );
@@ -478,6 +623,7 @@ async function main() {
       group: "Desecrated",
       tierGroups: desecratedGroups,
       affixType: stat.affixType,
+      affixTypeByCategory: stat.affixTypeByCategory,
     });
     baseIdToDesecratedId.set(stat.id, desecratedEntry.id);
     for (const [categoryId, ids] of Object.entries(eligibility)) {
@@ -518,6 +664,7 @@ async function main() {
         ...(g.categoryIds ? { categoryIds: g.categoryIds } : {}),
       })),
       affixType: stat.affixType,
+      affixTypeByCategory: stat.affixTypeByCategory,
     });
     baseIdToFracturedId.set(stat.id, fracturedEntry.id);
     for (const [categoryId, ids] of Object.entries(eligibility)) {
@@ -547,7 +694,18 @@ async function main() {
   }
 
   const validItemNames = new Set(tradeItems.result.flatMap((g) => g.entries.flatMap((e) => (e.type ? [e.type] : []))));
-  const itemNamesByCategory = buildItemNamesByCategory(CATEGORY_ITEM_CLASSES, baseItems, validItemNames);
+  const poe2dbBaseNames = new Map(
+    [...poe2db.coveredItemClasses].map((itemClass) => [
+      itemClass,
+      POE2DB_MOD_PAGES[itemClass].flatMap((slug) => poe2db.baseNamesBySlug.get(slug) ?? []),
+    ]),
+  );
+  const itemNamesByCategory = buildItemNamesByCategory(
+    CATEGORY_ITEM_CLASSES,
+    baseItems,
+    validItemNames,
+    poe2dbBaseNames,
+  );
   const itemFilters = buildPassthroughFilters(tradeFilters.result, "type_filters", ["rarity", "ilvl", "quality"]);
   const reqFilters = buildPassthroughFilters(tradeFilters.result, "req_filters");
   const miscFilters = buildPassthroughFilters(tradeFilters.result, "misc_filters").filter(

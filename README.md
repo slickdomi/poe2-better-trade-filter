@@ -4,14 +4,14 @@ A companion filter builder for the [Path of Exile 2 trade site](https://www.path
 
 ## How it works
 
-- `packages/data-pipeline` fetches the official trade API's public `data/stats` / `data/items` / `data/filters` / `data/leagues` endpoints (no API key needed) and the [RePoE-fork](https://repoe-fork.github.io/poe2/) PoE2 data export (community-maintained, mined from game files), then cross-references them into a single `packages/web/src/data/filters.json` describing, per item category, which trade stat ids are eligible. It also scrapes poe2db.tw's per-item-type "Modifiers Calc" data (see below) for the handful of mods (Genesis Tree / Otherworldly) where RePoE's own data turned out unreliable.
+- `packages/data-pipeline` fetches the official trade API's public `data/stats` / `data/items` / `data/filters` / `data/leagues` endpoints (no API key needed), poe2db.tw's per-item-type "Modifiers Calc" data, and the [RePoE-fork](https://repoe-fork.github.io/poe2/) PoE2 data export (community-maintained, mined from game files), then cross-references them into a single `packages/web/src/data/filters.json` describing, per item category, which trade stat ids are eligible. poe2db.tw is the main source of which modifiers roll where; RePoE-fork fills in base items, implicits, unique mods and the few item types poe2db doesn't cover (see below).
 - `packages/web` is a static React + TypeScript SPA that reads that file and builds the search step by step.
 - The "open in official trade site" button builds the query and gzip/base64url-encodes it directly into a `pathofexile.com/trade2/search/poe2/{league}/{blob}` URL — the same mechanism the official site's own "search for similar items" link uses. No backend or server-side proxy is involved.
 - The **Regex generator** tab reuses the same category → modifier pipeline to build an in-game search string (stash/vendor search box) instead of a trade link (`packages/web/src/lib/regex.ts`). Each modifier is matched by the shortest slice of its text no other eligible modifier contains, to stay under the 250-character limit. Saved regexes are their own pool, separate from saved trade queries, with their own export/import files.
 
 ## Data sources & attribution
 
-Game data ultimately belongs to Grinding Gear Games. This project only reads already-public data (GGG's own trade API, and RePoE-fork's published JSON export) — it does not extract anything from the game client itself.
+Game data ultimately belongs to Grinding Gear Games. This project only reads already-public data (GGG's own trade API, poe2db.tw's public item pages, and RePoE-fork's published JSON export) — it does not extract anything from the game client itself.
 
 ## Running everything via Docker
 
@@ -27,11 +27,41 @@ docker compose up web
 
 Optionally set `CONTACT_EMAIL=you@example.com` (passed as `-e CONTACT_EMAIL` to the `data-pipeline` run above) to have it sent in the trade API's `User-Agent` header, per GGG's developer policy of identifying API clients.
 
-### Why poe2db.tw is also scraped
+### Where modifier data comes from
 
-For most mods, RePoE-fork's `spawn_weights` data (matched against each base item's own tags) reliably determines which categories a mod can appear on — that's the primary path for everything in `filters.json`. One specific mod family doesn't follow that rule: "Genesis Tree"/"Otherworldly" mods (rings/belts/amulets dropping pre-rolled with mods normally restricted to other slots). RePoE's own tag for these turned out unreliable — verified directly: a "of the Taskmaster" mod (`+1 to Level of all Minion Skills`) is tagged `ring` in RePoE's data, but poe2db.tw's own independently-mined data shows the *identical* tag value while its site only ever displays that mod on the **Belt** page, never Ring — and this wasn't an isolated case, it was a near-total swap across the whole mod family.
+**poe2db.tw** is the main source for which modifiers can roll on which item type. RePoE-fork is a volunteer export that can lag a league launch by weeks: at the Conquerors of Wraeclast launch it was missing 87 bases the trade site already listed, and its mod data predated the patch. poe2db tracks patches closely and lists each item type's mod pool directly.
 
-Since poe2db.tw has no formal API, `packages/data-pipeline/src/poe2dbScrape.ts` (run automatically as part of `npm run fetch`, one HTTP request per item-type page, ~15s total) pulls the same `new ModsView({...})` JSON object a browser would render into the "Modifiers Calc" tab (see `src/poe2db/extractModsView.ts`) into `raw-cache/poe2db/*.json`. Only the `breach_minion`/`breach_caster`/`breach_otherworldly` pools from that data feed `filters.json` (`src/poe2db/loadPoe2dbEligibility.ts`) — poe2db's own per-page curation for those three pools is treated as ground truth in place of RePoE's tag, while everything else (normal affixes, Corrupted, Desecrated, Essence) still goes through the more reliable RePoE/spawn-weight path. Not every item type has this data at all — poe2db has no Modifiers Calc tab for Helmet/Body Armour/Gloves/Boots/Shield/Jewel/Map/FishingRod pages (confirmed directly, not a scraper bug), and only Ring/Belt/Amulet actually carry Genesis Tree/Otherworldly content among the item types this project covers.
+poe2db.tw has no formal API. Instead, `packages/data-pipeline/src/poe2dbScrape.ts` reads the `new ModsView({...})` JSON object that each "Modifiers Calc" page renders (see `src/poe2db/extractModsView.ts`) and saves it to `raw-cache/poe2db/*.json`. It runs as part of `npm run fetch` and makes one request every half-second, 58 pages in all, about a minute.
+
+- The page list is `src/poe2db/modPages.ts`. Armour is split per attribute combination (`Helmets_str`, `Helmets_str_int`, …), and jewels are split per base.
+- Each page also lists its base types. These are added to RePoE's, so the base-type picker has a new league's bases even before RePoE does.
+- If any page fails to load or has changed shape, the scraper names it and exits non-zero. A refresh then stops before `parse.ts` instead of quietly publishing a thinner `filters.json`.
+
+poe2db shows mods as display text ("+(80—89) to maximum Life"), not trade stat ids. `src/poe2db/resolvePoe2dbText.ts` turns each line back into trade wording and looks it up among the trade API's explicit and implicit stats. It handles ranges → `#`, singular/plural and `reduced`↔`increased`. A weapon's or armour piece's own defences, accuracy and attack speed resolve to the "(Local)" twin. Lines with no trade equivalent go to `raw-cache/poe2db-unmatched.txt`, with counts. Most of them are essence "choose one" text, enchant-only lines, and content the trade site doesn't index.
+
+Pools and tiers:
+
+- **Pools used:** normal prefixes/suffixes, Corrupted, Desecrated, and Essence/Perfect Essence.
+- **Currency pools:** a currency adds these as ordinary prefixes and suffixes. Each gets its own tier ladder, labelled with poe2db's title for it:
+  - one Conqueror pool per slot: Thrud's Might (weapons), Vorana's Carnage (helmets), Medved's Tending (body armour), Kolr's Hunt and Katla's Gloom (gloves), Uhtred's Sidereus (boots);
+  - Liquid Emotions (jewels);
+  - Rotmother's Ducat (empty so far).
+- **Pools left out:** runes and soul cores (`socketable`/`bonded`), and Orb of Sacrifice upgrades. Those upgrades still reach the unique-only list through RePoE.
+- **Tiers:** a mod's tier rows become the tier ladder when it has a single stat with a single value.
+- **Prefix or suffix** is worked out per category, because the game puts the same stat in different slots on different item types. For example, "+# to Level of all Minion Skills" is a suffix on helmets and a prefix on sceptres. Plain single-stat mods decide; a hybrid's lines and essence-only mods count only where there is no plain mod.
+
+**RePoE-fork** still provides:
+
+- base items, the item-name lists and the requirement/defence filters per category;
+- implicits and unique-only mods;
+- the full mod data for the item types poe2db has no usable page for:
+  - **Shields** (Tower Shields, Crest Shields, Targes): poe2db has no modifier data for them.
+  - **Waystones:** every waystone mod is a multi-line bundle that matches no trade stat.
+  - **Precursor Tablets:** many mods show raw internal stat names.
+
+Those three categories keep whatever RePoE last exported, so right after a league launch they can be out of date until RePoE catches up.
+
+**Genesis Tree / Otherworldly** mods are rings, belts and amulets that drop pre-rolled with mods normally restricted to other slots. They come only from poe2db's `breach_minion`/`breach_caster`/`breach_otherworldly` pools (`src/poe2db/loadPoe2dbEligibility.ts`). RePoE's tag for them turned out unreliable when checked directly. For example, the "of the Taskmaster" mod (`+1 to Level of all Minion Skills`) is tagged `ring` in RePoE, but poe2db only ever shows it on the **Belt** page. The tags were swapped like this across nearly the whole mod family.
 
 ## Deploying (GitHub Pages)
 
@@ -41,6 +71,10 @@ One-time setup: in the repo's **Settings → Pages**, set **Source** to **GitHub
 
 ## Known v1 limitations
 
-- Only equipment categories that roll ordinary prefix/suffix modifiers are covered (see `packages/data-pipeline/src/categoryItemClasses.ts`) — gems, currency, relics, map fragments, etc. aren't mapped yet.
-- Mods that grant more than one stat at once are skipped during the RePoE↔trade stat-id join (logged as "multi-stat mods skipped" when the pipeline runs) rather than guessed at.
+- Only equipment categories that roll ordinary prefix/suffix modifiers are covered (see `packages/data-pipeline/src/categoryItemClasses.ts`) — gems, currency, relics, map fragments, etc. aren't mapped yet. Claws and Flails are left out until they're in the game.
+- Mods that grant more than one stat at once:
+  - In poe2db-sourced categories, each stat becomes eligible, but there's no tier ladder for it (the same applies to two-value stats like "Adds # to # Fire Damage").
+  - In the RePoE-only categories (shields, waystones, tablets), they're skipped during the RePoE↔trade stat-id join (logged as "multi-stat mods skipped") rather than guessed at.
+- The prefix/suffix badge is left off, and the stat doesn't count toward the 3-prefix/3-suffix cap, where the slot isn't settled. That's either because the item type rolls the stat both ways (Rarity is both a prefix and a suffix on rings), or because no category is chosen yet and the possible ones disagree.
+- For shields, waystones and tablets, base names come from RePoE-fork alone, so bases added in a new league are missing from the base-type picker until RePoE catches up.
 - Dependencies respect a 14-day install cooldown (see `.npmrc`, https://cooldowns.dev/) as a supply-chain safety measure.

@@ -161,6 +161,145 @@ const checks: Record<string, Check> = {
     return failures;
   },
 
+  // Regression guard for dropZeroValuedMarkerStats (parse.ts): RePoE gave
+  // every Precursor Tablet league mod a hidden extra stat fixed at [0..0]
+  // (e.g. TowerBreachHivebloodQuantity gained
+  // "breach_additional_core_league_level"), which made each one look
+  // multi-stat, so all of them were skipped and map.tablet lost ~70 mods.
+  "Precursor Tablet league mods survive RePoE's zero-valued marker stats"({ data }) {
+    const stat = data.stats.find((s) => s.text === "#% increased Quantity of Hiveblood found in Map" && s.type === "explicit");
+    if (!stat) return [`could not find the "#% increased Quantity of Hiveblood found in Map" stat at all`];
+    if (!data.eligibility["map.tablet"]?.includes(stat.id)) {
+      return [`"${stat.id}" missing from eligibility["map.tablet"]`];
+    }
+  },
+
+  // Regression guard for sourcing ordinary mods from poe2db's per-type pages
+  // (poe2db/loadPoe2dbMods.ts): a mod granting more than one value, like a
+  // bow's flat "Adds (4—6) to (7—11) Physical Damage", can't be matched from
+  // RePoE's data at all (multi-stat mods are skipped there), so bows used to
+  // offer no flat damage filter whatsoever.
+  "weapons offer flat added damage (multi-value mods)"({ data }) {
+    const stat = data.stats.find((s) => s.text === "Adds # to # Physical Damage" && s.type === "explicit");
+    if (!stat) return [`could not find the "Adds # to # Physical Damage" stat at all`];
+    if (!data.eligibility["weapon.bow"]?.includes(stat.id)) return [`"${stat.id}" missing from eligibility["weapon.bow"]`];
+  },
+
+  // Regression guard for the per-class local/global rule poe2db-sourced mods
+  // rely on (resolvePoe2dbText.ts): poe2db's text doesn't say whether "+# to
+  // Accuracy Rating" is a weapon's own (trade's "(Local)" twin) or a global
+  // stat, so getting the rule wrong silently offers a filter no item matches.
+  "weapon Accuracy/Attack Speed resolve to the local twin, gloves' and helmets' to the global one"({ data }) {
+    const explicitStat = (text: string) => data.stats.find((s) => s.text === text && s.type === "explicit");
+    const failures: string[] = [];
+    const expectations: [categoryId: string, offered: string, notOffered: string][] = [
+      ["weapon.bow", "#% increased Attack Speed (Local)", "#% increased Attack Speed"],
+      ["weapon.bow", "# to Accuracy Rating (Local)", "# to Accuracy Rating"],
+      ["armour.gloves", "#% increased Attack Speed", "#% increased Attack Speed (Local)"],
+      ["armour.gloves", "# to Accuracy Rating", "# to Accuracy Rating (Local)"],
+      ["armour.helmet", "# to Accuracy Rating", "# to Accuracy Rating (Local)"],
+    ];
+    for (const [categoryId, offered, notOffered] of expectations) {
+      const ids = data.eligibility[categoryId] ?? [];
+      const yes = explicitStat(offered), no = explicitStat(notOffered);
+      if (!yes || !ids.includes(yes.id)) failures.push(`"${offered}" missing from eligibility["${categoryId}"]`);
+      if (no && ids.includes(no.id)) failures.push(`"${notOffered}" wrongly offered on "${categoryId}"`);
+    }
+    return failures;
+  },
+
+  // Regression guard for two ways poe2db-sourced tiers went wrong once
+  // (loadPoe2dbMods.ts): the same mod listed on every page of a class
+  // (Helmets_str, Helmets_int, ...) counted once per page, and a hybrid
+  // mod's Life line ("Armour% + Life") was taken as a Life tier — helmet
+  // "# to maximum Life" showed 36 tiers of 7–10, 11–19, ... A ladder listing
+  // the same tier twice is the symptom either way.
+  "no tier ladder lists the same tier twice"({ data }) {
+    const failures: string[] = [];
+    for (const stat of data.stats) {
+      for (const group of stat.tierGroups ?? []) {
+        const seen = new Set<string>();
+        for (const t of group.tiers) {
+          const key = `${t.requiredLevel}:${t.min}-${t.max}`;
+          if (seen.has(key)) {
+            failures.push(`"${stat.text}" (${group.source}${group.categoryIds ? ` ${group.categoryIds.join(",")}` : ""}) repeats tier ${key}`);
+            break;
+          }
+          seen.add(key);
+        }
+      }
+    }
+    return failures;
+  },
+
+  // Regression guard for the per-category prefix/suffix (parse.ts's
+  // resolveAffixTypes): the game puts the same stat in different slots on
+  // different item types, and a single value per stat had to pick one — so
+  // the badge and the 3-prefix/3-suffix cap were wrong on the others.
+  "a stat's prefix/suffix slot is settled per item type where the game differs"({ data }) {
+    const stat = data.stats.find((s) => s.text === "# to Level of all Minion Skills" && s.type === "explicit");
+    if (!stat) return [`could not find the "# to Level of all Minion Skills" stat at all`];
+    const expected: [categoryId: string, slot: "prefix" | "suffix"][] = [
+      ["armour.helmet", "suffix"],
+      ["accessory.amulet", "suffix"],
+      ["weapon.sceptre", "prefix"],
+    ];
+    return expected
+      .filter(([categoryId, slot]) => stat.affixTypeByCategory?.[categoryId] !== slot)
+      .map(([categoryId, slot]) => `"${stat.text}" should be a ${slot} on "${categoryId}", got ${stat.affixTypeByCategory?.[categoryId] ?? stat.affixType ?? "none"}`);
+  },
+
+  // Regression guard for the currency mod pools added with the Conquerors of
+  // Wraeclast release (loadPoe2dbMods.ts's CURRENCY_POOLS): each one's mods
+  // reach its item type, under a tier ladder titled as poe2db titles the pool.
+  "currency mod pools reach their item types under their own tier ladders"({ data }) {
+    const expected: [source: string, categoryId: string][] = [
+      ["Thrud's Might", "weapon.bow"],
+      ["Vorana's Carnage", "armour.helmet"],
+      ["Medved's Tending", "armour.chest"],
+      ["Kolr's Hunt", "armour.gloves"],
+      ["Katla's Gloom", "armour.gloves"],
+      ["Uhtred's Sidereus", "armour.boots"],
+      ["Liquid Emotions", "jewel"],
+    ];
+    return expected
+      .filter(([source, categoryId]) => {
+        const eligible = new Set(data.eligibility[categoryId] ?? []);
+        return !data.stats.some((s) => eligible.has(s.id) && s.tierGroups?.some((g) => g.source === source));
+      })
+      .map(([source, categoryId]) => `no stat eligible on "${categoryId}" has a "${source}" tier ladder`);
+  },
+
+  // Regression guard for item classes being renamed or split upstream: RePoE
+  // split "Shield" into TowerShield/CrestShield/Targe, and shields silently
+  // lost every base name and modifier. A category listing no base type is the
+  // symptom, so is one of the three shield kinds going missing.
+  "every category lists base types, shields from every shield kind"({ data }) {
+    const failures = data.categories
+      .filter((c) => (data.itemNamesByCategory[c.id] ?? []).length === 0)
+      .map((c) => `category "${c.id}" (${c.text}) lists no base types`);
+    const shields = data.itemNamesByCategory["armour.shield"] ?? [];
+    for (const kind of ["Tower Shield", "Crest Shield", "Targe"]) {
+      if (!shields.some((name) => name.endsWith(kind))) failures.push(`no "... ${kind}" base in itemNamesByCategory["armour.shield"]`);
+    }
+    return failures;
+  },
+
+  // Regression guard for the weapon types that shipped with the Conquerors of
+  // Wraeclast release (categoryItemClasses.ts): each has its own category, and
+  // its base types include ones RePoE didn't know at launch (from poe2db's pages).
+  "Swords, Daggers and Traps have their own categories and base types"({ data }) {
+    const failures: string[] = [];
+    const ids = new Set(data.categories.map((c) => c.id));
+    for (const id of ["weapon.dagger", "weapon.onesword", "weapon.twosword", "weapon.trap"]) {
+      if (!ids.has(id)) failures.push(`category "${id}" missing`);
+    }
+    if (!data.itemNamesByCategory["weapon.twosword"]?.includes("Claymore")) {
+      failures.push(`"Claymore" missing from itemNamesByCategory["weapon.twosword"]`);
+    }
+    return failures;
+  },
+
   // Regression guard for the fix that filters itemNamesByCategory against the
   // live trade catalog: RePoE marks 200+ base items "released" (dev-only
   // "[DNT]" placeholders, retired bases, etc.) that were never actually

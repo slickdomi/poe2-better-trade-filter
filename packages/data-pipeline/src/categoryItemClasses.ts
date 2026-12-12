@@ -18,24 +18,28 @@
  * mods_by_base.json entry); their fixed per-type implicit is picked up the
  * same way any other base's `implicits` are. No poe2db data needed.
  *
- * Claw, Dagger, One/Two Hand Sword, and Flail are omitted even though
- * RePoE marks their bases `release_state: "released"` and some base names
- * do appear in a live trade-items.json pull — per direct confirmation
- * these weapon types aren't actually obtainable in the current PoE2
- * Early Access build yet. Re-add them once they ship.
+ * Claw and Flail are omitted even though RePoE marks their bases
+ * `release_state: "released"` and some Flail base names do appear in a live
+ * trade-items.json pull — per direct confirmation (as of the Conquerors of
+ * Wraeclast release) those weapon types aren't obtainable in the game yet.
+ * Add them once they ship. Swords, Daggers and Traps (RePoE item_class
+ * "TrapTool", two-handed per its tags) shipped with that release.
  *
  * FishingRod is omitted too — it's a real, tradeable item, just an easter
  * egg rather than something anyone filters trade for.
  */
 export const CATEGORY_ITEM_CLASSES: Record<string, string[]> = {
+  "weapon.dagger": ["Dagger"],
+  "weapon.onesword": ["One Hand Sword"],
   "weapon.oneaxe": ["One Hand Axe"],
   "weapon.onemace": ["One Hand Mace"],
   "weapon.spear": ["Spear"],
-  "weapon.onemelee": ["One Hand Axe", "One Hand Mace", "Spear"],
+  "weapon.onemelee": ["Dagger", "One Hand Sword", "One Hand Axe", "One Hand Mace", "Spear"],
+  "weapon.twosword": ["Two Hand Sword"],
   "weapon.twoaxe": ["Two Hand Axe"],
   "weapon.twomace": ["Two Hand Mace"],
   "weapon.warstaff": ["Warstaff"],
-  "weapon.twomelee": ["Two Hand Axe", "Two Hand Mace", "Warstaff"],
+  "weapon.twomelee": ["Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Warstaff"],
   "weapon.talisman": ["Talisman"],
   "weapon.bow": ["Bow"],
   "weapon.crossbow": ["Crossbow"],
@@ -44,20 +48,21 @@ export const CATEGORY_ITEM_CLASSES: Record<string, string[]> = {
   "weapon.sceptre": ["Sceptre"],
   "weapon.staff": ["Staff"],
   "weapon.caster": ["Wand", "Sceptre", "Staff"],
+  "weapon.trap": ["TrapTool"],
   "weapon": [
-    "One Hand Axe", "One Hand Mace", "Spear",
-    "Two Hand Axe", "Two Hand Mace", "Warstaff", "Talisman",
-    "Bow", "Crossbow", "Wand", "Sceptre", "Staff",
+    "Dagger", "One Hand Sword", "One Hand Axe", "One Hand Mace", "Spear",
+    "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Warstaff", "Talisman",
+    "Bow", "Crossbow", "Wand", "Sceptre", "Staff", "TrapTool",
   ],
   "armour.helmet": ["Helmet"],
   "armour.chest": ["Body Armour"],
   "armour.gloves": ["Gloves"],
   "armour.boots": ["Boots"],
   "armour.quiver": ["Quiver"],
-  "armour.shield": ["Shield"],
+  "armour.shield": ["TowerShield", "CrestShield", "Targe"],
   "armour.focus": ["Focus"],
   "armour.buckler": ["Buckler"],
-  "armour": ["Helmet", "Body Armour", "Gloves", "Boots", "Quiver", "Shield", "Focus", "Buckler"],
+  "armour": ["Helmet", "Body Armour", "Gloves", "Boots", "Quiver", "TowerShield", "CrestShield", "Targe", "Focus", "Buckler"],
   "accessory.amulet": ["Amulet"],
   "accessory.belt": ["Belt"],
   "accessory.ring": ["Ring"],

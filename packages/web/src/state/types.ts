@@ -24,7 +24,15 @@ export interface TradeStatEntry {
   type: string;
   group: string;
   tierGroups?: StatTierGroup[];
+  /** The affix slot the stat takes, when it's the same on every item type. */
   affixType?: "prefix" | "suffix";
+  /**
+   * Instead of `affixType`, when the slot depends on the item type ("+# to
+   * Level of all Minion Skills": prefix on a sceptre, suffix on a helmet).
+   * Category id -> slot; a category the stat is eligible on but that's missing
+   * here leaves it unknown there.
+   */
+  affixTypeByCategory?: Record<string, "prefix" | "suffix">;
 }
 
 export type FilterDef =

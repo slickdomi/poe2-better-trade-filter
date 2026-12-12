@@ -42,6 +42,30 @@ export function eligibleModIdsForItemClasses(
 }
 
 /**
+ * What RePoE still contributes for an item class whose ordinary rollable
+ * mods come from poe2db instead (see parse.ts): each base's own implicits,
+ * and the "unique" bucket (mods hardcoded onto Unique items, plus the
+ * corruption-upgrade mods RePoE files under the same generation_type), which
+ * feed uniqueEligibility. poe2db's per-type pages carry neither.
+ */
+export function implicitAndUniqueModIdsForItemClasses(
+  itemClasses: string[],
+  baseItems: RepoeBaseItemsFile,
+  tagKeyToModIds: Map<string, string[]>,
+  mods: RepoeModsFile,
+): Set<string> {
+  const result = new Set<string>();
+  for (const base of Object.values(baseItems)) {
+    if (!itemClasses.includes(base.item_class)) continue;
+    for (const implicitId of base.implicits ?? []) result.add(implicitId);
+    for (const id of tagKeyToModIds.get(base.tags.join(",")) ?? []) {
+      if (mods[id]?.generation_type === "unique") result.add(id);
+    }
+  }
+  return result;
+}
+
+/**
  * mods_by_base.json (the precomputed table above relies on) only covers
  * mods that spawn through the game's normal weighted-affix system — it has
  * zero entries for domain "desecrated" (Desecration/Boneshard boss mods),

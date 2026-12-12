@@ -123,6 +123,29 @@ function relevantTierGroups(
 }
 
 /**
+ * A stat's affix slot given the categories still possible. Most stats take
+ * the same slot everywhere (`affixType`); for the rest it's settled only when
+ * every remaining category the stat can roll on agrees — "+# to Level of all
+ * Minion Skills" reads as a suffix once Helmet is chosen, a prefix on a
+ * Sceptre, and unknown (no badge, outside the 3/3 cap) while both are open.
+ */
+function affixTypeIn(
+  stat: TradeStatEntry | undefined,
+  categoryIds: string[],
+  isEligibleIn: (categoryId: string, statId: string) => boolean,
+): TradeStatEntry["affixType"] {
+  if (!stat?.affixTypeByCategory) return stat?.affixType;
+  let kind: TradeStatEntry["affixType"];
+  for (const categoryId of categoryIds) {
+    if (!isEligibleIn(categoryId, stat.id)) continue;
+    const here = stat.affixTypeByCategory[categoryId];
+    if (!here || (kind && here !== kind)) return undefined;
+    kind = here;
+  }
+  return kind;
+}
+
+/**
  * Pure projection of the append-only `steps` list into what the UI needs.
  * Undo is just "drop the last step" (or slice to an earlier index) — this
  * function is re-run from scratch each time, so there's no separate history
@@ -147,6 +170,13 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
     .filter((s): s is Step & { kind: "stat" } => s.kind === "stat")
     .map((s) => s.statId);
 
+  // Waystone properties (Pack Size, Revives, ...) exist on nothing but
+  // waystones, so choosing one narrows the categories just like choosing a
+  // waystone-only modifier does.
+  const chosenMapFilterIds = steps
+    .filter((s): s is Step & { kind: "misc" } => s.kind === "misc" && s.group === "mapFilters")
+    .map((s) => s.filterId);
+
   const compatibleCategories = chosenCategory
     ? [chosenCategory]
     : data.categories.filter((c) => {
@@ -158,9 +188,24 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
         // category here.
         const eligible = data.eligibility[c.id] ?? [];
         const uniqueEligible = data.uniqueEligibility[c.id] ?? [];
-        return chosenStatIds.every((id) => eligible.includes(id) || uniqueEligible.includes(id));
+        const mapFilterIds = data.mapFilterIdsByCategory[c.id] ?? [];
+        return (
+          chosenStatIds.every((id) => eligible.includes(id) || uniqueEligible.includes(id)) &&
+          chosenMapFilterIds.every((id) => mapFilterIds.includes(id))
+        );
       });
   const possibleCategoryIds = new Set(compatibleCategories.map((c) => c.id));
+  const eligibleSetByCategory = new Map<string, Set<string>>();
+  const isEligibleIn = (categoryId: string, statId: string) => {
+    let eligible = eligibleSetByCategory.get(categoryId);
+    if (!eligible) {
+      eligible = new Set(data.eligibility[categoryId] ?? []);
+      eligibleSetByCategory.set(categoryId, eligible);
+    }
+    return eligible.has(statId);
+  };
+  const possibleCategoryIdList = [...possibleCategoryIds];
+  const statAffixType = (stat: TradeStatEntry | undefined) => affixTypeIn(stat, possibleCategoryIdList, isEligibleIn);
   // Computed regardless of the "show unique modifiers" toggle: an already-chosen
   // unique-only stat still needs its badge even if the toggle is later switched
   // off, and it's cheap either way.
@@ -180,7 +225,7 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
         text: stat?.text ?? s.statId,
         group: stat?.group ?? "",
         tierGroups: relevantTierGroups(stat?.tierGroups, possibleCategoryIds),
-        affixType: stat?.affixType,
+        affixType: statAffixType(stat),
         min: s.min,
         max: s.max,
         sectionId,
@@ -262,13 +307,13 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
     .filter((id) => !chosenStatIdSet.has(id))
     .map((id) => statsById.get(id))
     .filter((s): s is TradeStatEntry => s !== undefined)
+    .map((s) => ({ ...s, affixType: statAffixType(s), isUniqueOnly: uniqueStatIdUnion.has(s.id) }))
     .filter((s) => {
       if (!options.enforceAffixCap) return true;
       if (s.affixType === "prefix") return prefixCount < 3;
       if (s.affixType === "suffix") return suffixCount < 3;
       return true;
     })
-    .map((s) => ({ ...s, isUniqueOnly: uniqueStatIdUnion.has(s.id) }))
     .sort((a, b) => groupSortIndex(a.group) - groupSortIndex(b.group) || a.text.localeCompare(b.text));
 
   const relevantReqFilters = narrowFilters(data.reqFilters, data.reqFilterIdsByCategory, compatibleCategories);

@@ -211,6 +211,89 @@ describe("deriveState — affix cap", () => {
   });
 });
 
+describe("deriveState — affix slot that depends on the item type", () => {
+  // "+# to Level of all Minion Skills": a prefix on one item type, a suffix on another.
+  function withMinionLevels(): FiltersData {
+    const data = makeFiltersData();
+    data.stats.push({
+      ...stat("stat.minions", "# to Level of all Minion Skills"),
+      affixTypeByCategory: { "weapon.onemace": "prefix", "armour.helmet": "suffix" },
+    });
+    data.eligibility["weapon.onemace"].push("stat.minions");
+    data.eligibility["armour.helmet"].push("stat.minions");
+    return data;
+  }
+
+  it("takes the chosen category's slot", () => {
+    const onHelmet = deriveState(
+      [
+        { kind: "category", categoryId: "armour.helmet" },
+        { kind: "stat", statId: "stat.minions" },
+      ],
+      withMinionLevels(),
+      NO_CAP,
+    );
+    expect(onHelmet.chosenStats[0].affixType).toBe("suffix");
+    expect(onHelmet.suffixCount).toBe(1);
+    expect(onHelmet.prefixCount).toBe(0);
+
+    const onMace = deriveState(
+      [
+        { kind: "category", categoryId: "weapon.onemace" },
+        { kind: "stat", statId: "stat.minions" },
+      ],
+      withMinionLevels(),
+      NO_CAP,
+    );
+    expect(onMace.chosenStats[0].affixType).toBe("prefix");
+    expect(onMace.prefixCount).toBe(1);
+  });
+
+  it("stays unknown, and outside the cap, while categories that disagree are both still possible", () => {
+    const derived = deriveState([{ kind: "stat", statId: "stat.minions" }], withMinionLevels(), NO_CAP);
+    expect(derived.availableCategories.map((c) => c.id).sort()).toEqual(["armour.helmet", "weapon.onemace"]);
+    expect(derived.chosenStats[0].affixType).toBeUndefined();
+    expect(derived.prefixCount + derived.suffixCount).toBe(0);
+  });
+
+  it("is settled once the other choices rule out the disagreeing category", () => {
+    // stat.prefix2 only rolls on the mace, so the mace's slot applies.
+    const derived = deriveState(
+      [
+        { kind: "stat", statId: "stat.prefix2" },
+        { kind: "stat", statId: "stat.minions" },
+      ],
+      withMinionLevels(),
+      NO_CAP,
+    );
+    expect(derived.chosenStats.find((s) => s.statId === "stat.minions")?.affixType).toBe("prefix");
+  });
+
+  it("is hidden by the cap of the slot it takes on the chosen category", () => {
+    const threePrefixes: Step[] = [
+      { kind: "stat", statId: "stat.prefix1" },
+      { kind: "stat", statId: "stat.prefix2" },
+      { kind: "stat", statId: "stat.prefix3" },
+    ];
+    const onMace = deriveState(
+      [{ kind: "category", categoryId: "weapon.onemace" }, ...threePrefixes],
+      withMinionLevels(),
+      WITH_CAP,
+    );
+    expect(onMace.availableStats.some((s) => s.id === "stat.minions")).toBe(false);
+
+    const onHelmet = deriveState(
+      [
+        { kind: "category", categoryId: "armour.helmet" },
+        { kind: "stat", statId: "stat.prefix1" },
+      ],
+      withMinionLevels(),
+      WITH_CAP,
+    );
+    expect(onHelmet.availableStats.find((s) => s.id === "stat.minions")?.affixType).toBe("suffix");
+  });
+});
+
 describe("deriveState — stat sections", () => {
   it("a stat referencing a stale/removed section falls back to the default section", () => {
     const steps: Step[] = [
@@ -237,5 +320,30 @@ describe("deriveState — stat sections", () => {
     const customSection = derived.statSections.find((s) => s.id === "s1");
     expect(customSection?.stats.map((s) => s.statId)).toEqual(["stat.prefix1"]);
     expect(derived.statSections.find((s) => s.isDefault)?.stats).toHaveLength(0);
+  });
+});
+
+describe("deriveState — waystone properties", () => {
+  function makeWaystoneData(): FiltersData {
+    const data = makeFiltersData();
+    return {
+      ...data,
+      categories: [...data.categories, { id: "map.waystone", text: "Waystone" }],
+      eligibility: { ...data.eligibility, "map.waystone": [] },
+      mapFilters: [{ id: "map_packsize", text: "Waystone Packsize", minMax: true }],
+      mapFilterIdsByCategory: { "map.waystone": ["map_packsize"] },
+    };
+  }
+
+  it("choosing one narrows the categories to the ones that have it", () => {
+    const steps: Step[] = [{ kind: "misc", group: "mapFilters", filterId: "map_packsize", value: { min: 10 } }];
+    const derived = deriveState(steps, makeWaystoneData(), NO_CAP);
+    expect(derived.availableCategories.map((c) => c.id)).toEqual(["map.waystone"]);
+    expect(derived.availableStats).toEqual([]);
+  });
+
+  it("leaves every category available until one is chosen", () => {
+    const data = makeWaystoneData();
+    expect(deriveState([], data, NO_CAP).availableCategories).toHaveLength(data.categories.length);
   });
 });

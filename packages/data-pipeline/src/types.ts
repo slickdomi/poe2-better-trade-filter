@@ -21,6 +21,12 @@ export interface RepoeMod {
 
 export type RepoeModsFile = Record<string, RepoeMod>;
 
+/** What parse.ts builds tier ladders from: a RePoE mod, or a poe2db stand-in shaped like one. */
+export interface TierMod extends RepoeMod {
+  /** Set only for a poe2db pool RePoE has no equivalent of: that pool's tier-group label, as poe2db titles it ("Thrud's Might"). */
+  source?: string;
+}
+
 // entry.mods: generationType -> groupName -> modId -> requiredLevel
 export interface RepoeModsByBaseEntry {
   bases: string[];
@@ -61,8 +67,15 @@ export interface TradeStatEntry {
   type: string;
   group: string;
   tierGroups?: StatTierGroup[];
-  /** Which affix slot the "Base" pool occupies, when it has one (some stats are implicit/corrupted/fractured-only). */
+  /** Which affix slot the stat occupies, when that's the same on every item type it rolls on as a prefix/suffix (some stats are implicit/corrupted/fractured-only). */
   affixType?: "prefix" | "suffix";
+  /**
+   * Present instead of `affixType` when the slot depends on the item type:
+   * "+# to Level of all Minion Skills" is a prefix on a sceptre but a suffix
+   * on a helmet. Category id -> slot, for each category where it's settled;
+   * a category it's eligible on but missing from here is unknown there.
+   */
+  affixTypeByCategory?: Record<string, "prefix" | "suffix">;
 }
 
 export interface TradeStatGroup {
@@ -109,4 +122,34 @@ export interface FiltersOutput {
   /** Trade's "Endgame Filters" (waystone tier and properties), minus MAP_FILTER_IDS_NEVER_APPLICABLE. */
   mapFilters: FilterDef[];
   mapFilterIdsByCategory: Record<string, string[]>;
+}
+
+/** One mod as scraped from a poe2db "Modifiers Calc" page (see poe2dbScrape.ts). */
+export interface Poe2dbModEntry {
+  /** Affix name ("of the Brute"), or the essence/mod name for pools that have no affix name. */
+  name: string;
+  /** Item level the mod needs to roll. */
+  level: number;
+  /** 1 prefix, 2 suffix, 3 unique, 5 corrupted — the game's own ModGenerationType ids. */
+  modGenerationTypeId: number;
+  modFamily: string[];
+  /** `lines` joined with spaces. */
+  text: string;
+  /** Display text, one entry per line the game renders (poe2db separates them with <br>). Ranges read "(5—8)", with an em dash. */
+  lines: string[];
+  /** Spawn weight (poe2db's "DropChance"). */
+  weight: number;
+  spawnTags: string[];
+}
+
+export interface Poe2dbPageFile {
+  itemClass: string;
+  slug: string;
+  fetchedAt: string;
+  /** Pool name as poe2db keys it ("normal", "corrupted", "desecrated", "essence", ...) -> its mods. */
+  pools: Record<string, Poe2dbModEntry[]>;
+  /** Pool name -> the title poe2db shows for it ("normal" -> "Base", "destruction" -> "Thrud's Might"). */
+  poolTitles?: Record<string, string>;
+  /** Base types the page lists for its item class, including ones RePoE doesn't have yet. */
+  baseNames?: string[];
 }
