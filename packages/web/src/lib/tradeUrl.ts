@@ -52,9 +52,17 @@ function buildStatGroups(derived: DerivedState) {
 }
 
 /**
+ * The official trade site's search page. It moved here from
+ * www.pathofexile.com/trade2/search/poe2 with the Conquerors of Wraeclast
+ * release, keeping the same {league}/{blob} path. Its data API did not move
+ * (see the data-pipeline's fetch.ts).
+ */
+export const TRADE_SEARCH_URL = "https://pathofexile2.com/trade/search/poe2";
+
+/**
  * The official trade site encodes an entire search directly in the URL path
  * as base64url(gzip(JSON)) — confirmed by decoding a real
- * pathofexile.com/trade2/search/poe2/{league}/{blob} link:
+ * pathofexile2.com/trade/search/poe2/{league}/{blob} link:
  * gunzip(base64url-decode(blob)) yields exactly the query object below
  * (status/stats/filters, no wrapping, no server-issued search id). That
  * means the redirect can be built entirely client-side, no backend needed.
@@ -121,5 +129,5 @@ export async function buildTradeUrl(
 ): Promise<string> {
   const payload = buildTradeQueryPayload(derived, status, buyoutPrice);
   const encoded = await gzipBase64Url(JSON.stringify(payload));
-  return `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(league)}/${encoded}`;
+  return `${TRADE_SEARCH_URL}/${encodeURIComponent(league)}/${encoded}`;
 }

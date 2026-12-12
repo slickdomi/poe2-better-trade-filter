@@ -1,4 +1,4 @@
-/** Gzip a UTF-8 string and encode it as base64url (no padding), matching the encoding pathofexile.com/trade uses for its own share links. */
+/** Gzip a UTF-8 string and encode it as base64url (no padding), matching the encoding the official trade site (pathofexile2.com/trade) uses for its own share links. */
 export async function gzipBase64Url(text: string): Promise<string> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
   const buf = await new Response(stream).arrayBuffer();

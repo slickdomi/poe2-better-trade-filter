@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildTradeQueryPayload } from "./tradeUrl";
+import { buildTradeQueryPayload, buildTradeUrl } from "./tradeUrl";
+import { gunzipBase64Url } from "./gzipBase64";
 import type { DerivedState } from "../state/derive";
 import type { BuyoutPriceValue } from "../state/types";
 
@@ -111,5 +112,18 @@ describe("buildTradeQueryPayload — other fields", () => {
       }),
     );
     expect(payload.filters).toEqual({ map_filters: { filters: { map_packsize: { min: 15 } } } });
+  });
+});
+
+describe("buildTradeUrl", () => {
+  it("links to the trade site's current address (pathofexile2.com/trade since Conquerors of Wraeclast)", async () => {
+    const url = await buildTradeUrl("Conquerors of Wraeclast", makeDerived(), "any");
+    const prefix = "https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast/";
+    expect(url.startsWith(prefix)).toBe(true);
+    expect(JSON.parse(await gunzipBase64Url(url.slice(prefix.length)))).toEqual({
+      status: { option: "any" },
+      stats: [{ type: "and", filters: [] }],
+      filters: {},
+    });
   });
 });

@@ -118,7 +118,7 @@ export type Step =
 /**
  * The trade site's seller-availability filter. Values are the literal
  * `status.option` strings the trade API expects — confirmed by decoding
- * real pathofexile.com/trade2 share links for each choice.
+ * real trade-site share links for each choice.
  */
 export type StatusOption = "securable" | "available" | "online" | "onlineleague" | "any";
 
