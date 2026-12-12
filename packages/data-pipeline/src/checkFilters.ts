@@ -300,6 +300,36 @@ const checks: Record<string, Check> = {
     return failures;
   },
 
+  // A Verisium Alloy is the only way some stats reach an item type ("+# to
+  // all Attributes" on a dagger, through Transcendent Alloy), and the app
+  // tags them with it. Where the stat also rolls normally (rings), no tag.
+  "stats only a Verisium Alloy brings are tagged with it, and only there"({ data }) {
+    const failures: string[] = [];
+    const statByText = (text: string) => data.stats.find((s) => s.group === "Explicit" && s.text === text);
+    const expected: [text: string, categoryId: string, alloy: string | undefined][] = [
+      ["# to all Attributes", "weapon.dagger", "Transcendent Alloy"],
+      ["# to all Attributes", "accessory.ring", undefined],
+      ["#% increased Attack Speed", "accessory.ring", "Swift Alloy"],
+      ["# to Spirit", "armour.boots", "Mystic Alloy"],
+    ];
+    for (const [text, categoryId, alloy] of expected) {
+      const stat = statByText(text);
+      if (!stat) {
+        failures.push(`explicit "${text}" not found`);
+        continue;
+      }
+      if (!data.eligibility[categoryId]?.includes(stat.id)) failures.push(`"${text}" not eligible on "${categoryId}"`);
+      const tagged = stat.alloyOnlyByCategory?.[categoryId];
+      if (alloy ? !tagged?.includes(alloy) : tagged) {
+        failures.push(`"${text}" on "${categoryId}": alloys ${JSON.stringify(tagged ?? [])}, expected ${alloy ?? "none"}`);
+      }
+    }
+    if (!data.stats.some((s) => s.tierGroups?.some((g) => g.source === "Mystic Alloy"))) {
+      failures.push(`no "Mystic Alloy" tier ladder`);
+    }
+    return failures;
+  },
+
   // Regression guard for the fix that filters itemNamesByCategory against the
   // live trade catalog: RePoE marks 200+ base items "released" (dev-only
   // "[DNT]" placeholders, retired bases, etc.) that were never actually

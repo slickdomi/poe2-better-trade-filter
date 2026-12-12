@@ -294,6 +294,45 @@ describe("deriveState — affix slot that depends on the item type", () => {
   });
 });
 
+describe("deriveState — modifiers only a Verisium Alloy adds", () => {
+  // "+# to all Attributes": rolls on helmets here, but on the mace only Transcendent Alloy adds it.
+  function withAllAttributes(): FiltersData {
+    const data = makeFiltersData();
+    data.stats.push({
+      ...stat("stat.allattrs", "+# to all Attributes", "suffix"),
+      alloyOnlyByCategory: { "weapon.onemace": ["Transcendent Alloy"] },
+    });
+    data.eligibility["weapon.onemace"].push("stat.allattrs");
+    data.eligibility["armour.helmet"].push("stat.allattrs");
+    return data;
+  }
+  const available = (steps: Step[]) =>
+    deriveState(steps, withAllAttributes(), NO_CAP).availableStats.find((s) => s.id === "stat.allattrs");
+
+  it("is tagged with the alloy on the item type where only the alloy adds it", () => {
+    expect(available([{ kind: "category", categoryId: "weapon.onemace" }])?.alloys).toEqual(["Transcendent Alloy"]);
+    const chosen = deriveState(
+      [
+        { kind: "category", categoryId: "weapon.onemace" },
+        { kind: "stat", statId: "stat.allattrs" },
+      ],
+      withAllAttributes(),
+      NO_CAP,
+    ).chosenStats[0];
+    expect(chosen.alloys).toEqual(["Transcendent Alloy"]);
+  });
+
+  it("is untagged where it rolls normally, and while such an item type is still possible", () => {
+    expect(available([{ kind: "category", categoryId: "armour.helmet" }])?.alloys).toBeUndefined();
+    expect(available([])?.alloys).toBeUndefined();
+  });
+
+  it("is tagged once the other choices rule out the item types it rolls on normally", () => {
+    // stat.prefix2 only rolls on the mace.
+    expect(available([{ kind: "stat", statId: "stat.prefix2" }])?.alloys).toEqual(["Transcendent Alloy"]);
+  });
+});
+
 describe("deriveState — stat sections", () => {
   it("a stat referencing a stale/removed section falls back to the default section", () => {
     const steps: Step[] = [

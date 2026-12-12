@@ -6,8 +6,8 @@ export interface ComboboxOption {
   id: string;
   label: string;
   group?: string;
-  /** A second, independent badge (e.g. "Unique") alongside `group` — doesn't affect how options are grouped/sectioned. */
-  extraBadge?: string;
+  /** More badges after `group` ("Unique", an alloy's name) — they don't affect how options are grouped/sectioned. */
+  extraBadges?: { text: string; variant?: string; title?: string }[];
 }
 
 interface Props {
@@ -110,7 +110,9 @@ export function SearchableCombobox({
                   onClick={() => handleSelect(o)}
                 >
                   {o.group && <GroupBadge group={o.group} />}
-                  {o.extraBadge && <GroupBadge group={o.extraBadge} />}
+                  {o.extraBadges?.map((b) => (
+                    <GroupBadge key={b.text} group={b.text} variant={b.variant} title={b.title} />
+                  ))}
                   <span className="combobox-option-label">{o.label}</span>
                 </button>
               ))}

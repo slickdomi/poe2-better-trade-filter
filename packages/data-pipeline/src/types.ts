@@ -23,7 +23,7 @@ export type RepoeModsFile = Record<string, RepoeMod>;
 
 /** What parse.ts builds tier ladders from: a RePoE mod, or a poe2db stand-in shaped like one. */
 export interface TierMod extends RepoeMod {
-  /** Set only for a poe2db pool RePoE has no equivalent of: that pool's tier-group label, as poe2db titles it ("Thrud's Might"). */
+  /** Set only for a poe2db pool RePoE has no equivalent of: that pool's tier-group label, as poe2db titles it ("Thrud's Might"), or the Verisium Alloy granting the mod ("Swift Alloy"). */
   source?: string;
 }
 
@@ -76,6 +76,13 @@ export interface TradeStatEntry {
    * a category it's eligible on but missing from here is unknown there.
    */
   affixTypeByCategory?: Record<string, "prefix" | "suffix">;
+  /**
+   * Category id -> the Verisium Alloys ("Transcendent Alloy") that are the
+   * only way this stat gets onto that item type: "+# to all Attributes" rolls
+   * on rings, but on a dagger only an alloy adds it. Categories where it also
+   * rolls any other way are left out.
+   */
+  alloyOnlyByCategory?: Record<string, string[]>;
 }
 
 export interface TradeStatGroup {

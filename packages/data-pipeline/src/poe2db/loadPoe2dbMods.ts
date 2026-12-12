@@ -24,6 +24,13 @@ const CURRENCY_POOLS = ["destruction", "berserking", "soul", "marksman", "decay"
  * corruption_upgrade (RePoE types these "unique", so they still reach
  * uniqueEligibility through RePoE as before), and socketable/bonded (runes
  * and soul cores, their own stat group).
+ *
+ * "perfect_essence" is poe2db's "Perfect Essence / Alloy" pool: besides
+ * the Perfect Essences it holds the Verisium Alloys (Runic Alloy ...
+ * The Runefather's Alloy, all tradeable currency), each of which swaps a
+ * random mod of a rare for its own guaranteed one. Their mods are kept, but
+ * marked (`alloy`), since some only reach an item type that way ("+# to all
+ * Attributes" on a dagger, only through Transcendent Alloy).
  */
 
 /**
@@ -45,7 +52,12 @@ export interface Poe2dbMod {
   /** Prefix or suffix, for a mod that takes an affix slot — kept even without `tierMod`, for the prefix/suffix cap. */
   affixType?: "prefix" | "suffix";
   affixEvidence?: AffixEvidence;
+  /** The Verisium Alloy that grants this mod ("Transcendent Alloy"), when it's one of theirs. */
+  alloy?: string;
 }
+
+/** Every Verisium Alloy is named "... Alloy" ("Swift Alloy", "The Runebinder's Alloy"). */
+const ALLOY_NAME = /\bAlloy$/;
 
 export interface Poe2dbModData {
   modsBySlug: Map<string, Poe2dbMod[]>;
@@ -111,6 +123,9 @@ export async function loadPoe2dbMods(
           data.matchedLines += resolved.length;
           for (const line of unmatched) data.unmatchedLines.set(line, (data.unmatchedLines.get(line) ?? 0) + 1);
 
+          const alloy = ALLOY_NAME.test(entry.name) ? entry.name : undefined;
+          // A currency pool's or an alloy's ladder is labelled with its own name.
+          const source = isCurrencyPool ? (file.poolTitles?.[pool] ?? titleCase(pool)) : alloy;
           const generationType = generationTypeFor(pool, entry);
           const domain = pool === "desecrated" ? "desecrated" : "item";
           // Essence mods take a prefix/suffix slot too (poe2db marks which),
@@ -152,9 +167,10 @@ export async function loadPoe2dbMods(
                       groups: [entry.modFamily.join("+")],
                       stats: [{ id: "poe2db", min: r.value[0], max: r.value[1] }],
                       spawn_weights: [],
-                      ...(isCurrencyPool ? { source: file.poolTitles?.[pool] ?? titleCase(pool) } : {}),
+                      ...(source ? { source } : {}),
                     }
                   : undefined,
+              ...(alloy ? { alloy } : {}),
             });
           }
         }

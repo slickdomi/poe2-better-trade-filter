@@ -31,6 +31,8 @@ export interface DerivedStatFilter {
   weight?: number;
   /** Only ever rolls on Unique items — not part of the normal weighted-affix pool, so it doesn't count toward the 3/3 affix cap either. */
   isUniqueOnly: boolean;
+  /** The Verisium Alloys that are the only way to get this on the item types still possible; see `alloysIn`. */
+  alloys?: string[];
   /** Unticked: still listed (and still narrowing what else can be added), but left out of the trade query, the regex, and the 3/3 affix cap. */
   disabled: boolean;
 }
@@ -38,6 +40,7 @@ export interface DerivedStatFilter {
 /** An available-to-add modifier, same as a chosen one but without range/section/weight (those only exist once actually added). */
 export interface DerivedAvailableStat extends TradeStatEntry {
   isUniqueOnly: boolean;
+  alloys?: string[];
 }
 
 /** Every query has this implicit "all filters must match" section; it can't be renamed, retyped, or removed. */
@@ -146,6 +149,28 @@ function affixTypeIn(
 }
 
 /**
+ * The Verisium Alloys a stat needs given the categories still possible: set
+ * only when on every one of them the stat can carry, an alloy is its only
+ * source. "+# to all Attributes" is untagged while rings are possible (it
+ * rolls there), and tagged "Transcendent Alloy" once Dagger is chosen.
+ */
+function alloysIn(
+  stat: TradeStatEntry | undefined,
+  categoryIds: string[],
+  isEligibleIn: (categoryId: string, statId: string) => boolean,
+): string[] | undefined {
+  if (!stat?.alloyOnlyByCategory) return undefined;
+  const alloys = new Set<string>();
+  for (const categoryId of categoryIds) {
+    if (!isEligibleIn(categoryId, stat.id)) continue;
+    const here = stat.alloyOnlyByCategory[categoryId];
+    if (!here) return undefined;
+    for (const alloy of here) alloys.add(alloy);
+  }
+  return alloys.size > 0 ? [...alloys].sort() : undefined;
+}
+
+/**
  * Pure projection of the append-only `steps` list into what the UI needs.
  * Undo is just "drop the last step" (or slice to an earlier index) — this
  * function is re-run from scratch each time, so there's no separate history
@@ -206,6 +231,7 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
   };
   const possibleCategoryIdList = [...possibleCategoryIds];
   const statAffixType = (stat: TradeStatEntry | undefined) => affixTypeIn(stat, possibleCategoryIdList, isEligibleIn);
+  const statAlloys = (stat: TradeStatEntry | undefined) => alloysIn(stat, possibleCategoryIdList, isEligibleIn);
   // Computed regardless of the "show unique modifiers" toggle: an already-chosen
   // unique-only stat still needs its badge even if the toggle is later switched
   // off, and it's cheap either way.
@@ -231,6 +257,7 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
         sectionId,
         weight: s.weight,
         isUniqueOnly: uniqueStatIdUnion.has(s.statId),
+        alloys: statAlloys(stat),
         disabled: s.disabled ?? false,
       };
     });
@@ -307,7 +334,12 @@ export function deriveState(steps: Step[], data: FiltersData, options: DeriveOpt
     .filter((id) => !chosenStatIdSet.has(id))
     .map((id) => statsById.get(id))
     .filter((s): s is TradeStatEntry => s !== undefined)
-    .map((s) => ({ ...s, affixType: statAffixType(s), isUniqueOnly: uniqueStatIdUnion.has(s.id) }))
+    .map((s) => ({
+      ...s,
+      affixType: statAffixType(s),
+      isUniqueOnly: uniqueStatIdUnion.has(s.id),
+      alloys: statAlloys(s),
+    }))
     .filter((s) => {
       if (!options.enforceAffixCap) return true;
       if (s.affixType === "prefix") return prefixCount < 3;

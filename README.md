@@ -46,6 +46,7 @@ Pools and tiers:
   - one Conqueror pool per slot: Thrud's Might (weapons), Vorana's Carnage (helmets), Medved's Tending (body armour), Kolr's Hunt and Katla's Gloom (gloves), Uhtred's Sidereus (boots);
   - Liquid Emotions (jewels);
   - Rotmother's Ducat (empty so far).
+- **Verisium Alloys:** poe2db lists them in its "Perfect Essence / Alloy" pool. Each swaps a random mod on a rare item for its own guaranteed one. Their mods are kept and their tier ladders are labelled with the alloy's name. Some stats reach an item type only through an alloy; in the picker those carry the alloy's name as a tag, for example "+# to all Attributes" on a dagger (Transcendent Alloy) or "+# to Spirit" on boots (Mystic Alloy). The tag shows only while every item type still possible needs the alloy for that stat. The Fractured variant carries the same tag. No Desecrated variant is offered where only an alloy brings the stat.
 - **Pools left out:** runes and soul cores (`socketable`/`bonded`), and Orb of Sacrifice upgrades. Those upgrades still reach the unique-only list through RePoE.
 - **Tiers:** a mod's tier rows become the tier ladder when it has a single stat with a single value.
 - **Prefix or suffix** is worked out per category, because the game puts the same stat in different slots on different item types. For example, "+# to Level of all Minion Skills" is a suffix on helmets and a prefix on sceptres. Plain single-stat mods decide; a hybrid's lines and essence-only mods count only where there is no plain mod.

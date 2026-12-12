@@ -33,6 +33,12 @@ export interface TradeStatEntry {
    * here leaves it unknown there.
    */
   affixTypeByCategory?: Record<string, "prefix" | "suffix">;
+  /**
+   * Category id -> the Verisium Alloys that are the only way this stat gets
+   * onto that item type ("+# to all Attributes" on a dagger: Transcendent
+   * Alloy). Categories where it also rolls any other way aren't listed.
+   */
+  alloyOnlyByCategory?: Record<string, string[]>;
 }
 
 export type FilterDef =

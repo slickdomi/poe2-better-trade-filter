@@ -310,6 +310,8 @@ async function main() {
   );
   /** Stat -> category -> the affix slots its mods take there; see resolveAffixTypes. */
   const affixEvidence = new Map<string, Map<string, AffixEvidenceSets>>();
+  /** Stat -> category -> the Verisium Alloys that are its only source there (TradeStatEntry.alloyOnlyByCategory). */
+  const alloyOnlyByStat = new Map<string, Record<string, string[]>>();
 
   /**
    * poe2db's scraped mod text carries no local/global marker (see
@@ -378,6 +380,10 @@ async function main() {
     // `statIds`/`eligibility`) so they only surface behind the "show unique
     // modifiers" toggle, not by default.
     const uniqueStatIds = new Set<string>();
+    // A stat only a Verisium Alloy brings here is tagged with the alloy;
+    // any other source for it in this category clears that.
+    const alloysByStat = new Map<string, Set<string>>();
+    const rollsWithoutAlloy = new Set<string>();
 
     // Feeds buildTierGroups: the mods behind each stat, overall and per category.
     const recordAffix = (statId: string, kind: AffixKind, strength: keyof AffixEvidenceSets) => {
@@ -439,6 +445,7 @@ async function main() {
       if (isRadiusJewelMod && !resolved) console.warn(`radius jewel mod "${modId}" matched no trade stat: ${normalized}`);
       if (resolved) {
         (isUnique ? uniqueStatIds : statIds).add(resolved.id);
+        if (!isUnique) rollsWithoutAlloy.add(resolved.id);
         usedStatIds.add(resolved.id);
         modIdToStatId.set(modId, resolved.id);
         matched++;
@@ -460,6 +467,16 @@ async function main() {
       for (const slug of POE2DB_MOD_PAGES[itemClass]) {
         for (const m of poe2db.modsBySlug.get(slug) ?? []) {
           statIds.add(m.statId);
+          if (m.alloy) {
+            let alloys = alloysByStat.get(m.statId);
+            if (!alloys) {
+              alloys = new Set();
+              alloysByStat.set(m.statId, alloys);
+            }
+            alloys.add(m.alloy);
+          } else {
+            rollsWithoutAlloy.add(m.statId);
+          }
           usedStatIds.add(m.statId);
           modIdToStatId.set(m.modId, m.statId);
           if (m.tierMod) recordTierMod(m.modId, m.tierMod, m.statId);
@@ -482,6 +499,7 @@ async function main() {
       for (const scrapedId of poe2dbIds) {
         const id = preferLocalVariant(scrapedId, repoeStatIds);
         statIds.add(id);
+        rollsWithoutAlloy.add(id);
         usedStatIds.add(id);
       }
     }
@@ -499,6 +517,15 @@ async function main() {
     }
 
     eligibility[categoryId] = [...statIds].sort();
+    for (const [statId, alloys] of alloysByStat) {
+      if (rollsWithoutAlloy.has(statId)) continue;
+      let byCategory = alloyOnlyByStat.get(statId);
+      if (!byCategory) {
+        byCategory = {};
+        alloyOnlyByStat.set(statId, byCategory);
+      }
+      byCategory[categoryId] = [...alloys].sort();
+    }
     // Only expose a unique-only mod once it's not *also* reachable via a
     // normal roll for this category — if it is, it already shows up
     // without needing the toggle.
@@ -592,6 +619,7 @@ async function main() {
           group: g.label,
           tierGroups: tierGroups.length > 0 ? tierGroups : undefined,
           ...resolveAffixTypes(affixEvidence.get(e.id)),
+          ...(alloyOnlyByStat.has(e.id) ? { alloyOnlyByCategory: alloyOnlyByStat.get(e.id) } : {}),
         };
       }),
   );
@@ -627,7 +655,8 @@ async function main() {
     });
     baseIdToDesecratedId.set(stat.id, desecratedEntry.id);
     for (const [categoryId, ids] of Object.entries(eligibility)) {
-      if (ids.includes(stat.id)) {
+      // Where only an alloy brings the stat, no desecrated mod does either.
+      if (ids.includes(stat.id) && !stat.alloyOnlyByCategory?.[categoryId]) {
         (desecratedAdditionsByCategory[categoryId] ??= []).push(desecratedEntry.id);
       }
     }
@@ -665,6 +694,8 @@ async function main() {
       })),
       affixType: stat.affixType,
       affixTypeByCategory: stat.affixTypeByCategory,
+      // Fracturing locks a mod already on the item, alloy-granted ones included.
+      alloyOnlyByCategory: stat.alloyOnlyByCategory,
     });
     baseIdToFracturedId.set(stat.id, fracturedEntry.id);
     for (const [categoryId, ids] of Object.entries(eligibility)) {

@@ -2,7 +2,7 @@ import { useState, type DragEvent } from "react";
 import type { FiltersData, StatSectionType } from "../state/types";
 import { DEFAULT_SECTION_ID, type DerivedAvailableStat, type DerivedStatFilter, type DerivedStatSection } from "../state/derive";
 import { SearchableCombobox } from "./SearchableCombobox";
-import { GroupBadge } from "./GroupBadge";
+import { AlloyBadge, GroupBadge, alloyBadgeTitle } from "./GroupBadge";
 
 interface Props {
   availableStats: DerivedAvailableStat[];
@@ -88,6 +88,9 @@ function Legend() {
       </span>
       <span className="legend-item">
         <GroupBadge group="Unique" /> Only rolls on Unique items
+      </span>
+      <span className="legend-item">
+        <GroupBadge group="Alloy" variant="alloy" /> Only that Verisium Alloy adds it to this item type
       </span>
     </div>
   );
@@ -212,6 +215,7 @@ function StatRow({
           <GroupBadge group={stat.group} />
           {stat.affixType && <AffixBadge affixType={stat.affixType} />}
           {stat.isUniqueOnly && <GroupBadge group="Unique" />}
+          {stat.alloys?.map((alloy) => <AlloyBadge key={alloy} alloy={alloy} />)}
           <div className="chosen-stat-fields">
             <input
               type="number"
@@ -382,7 +386,10 @@ export function StatFilterList({
           id: s.id,
           label: s.text,
           group: s.group,
-          extraBadge: s.isUniqueOnly ? "Unique" : undefined,
+          extraBadges: [
+            ...(s.isUniqueOnly ? [{ text: "Unique" }] : []),
+            ...(s.alloys ?? []).map((alloy) => ({ text: alloy, variant: "alloy", title: alloyBadgeTitle(alloy) })),
+          ],
         }))}
         placeholder={availableStats.length === 0 ? "No more eligible modifiers" : "Search modifiers…"}
         clearOnSelect

@@ -74,6 +74,9 @@
   /* PoE's own Unique-item name color, echoed here for instant recognition. */
   --badge-unique-bg: #3a2310;
   --badge-unique-text: #e0913f;
+  /* Verisium's steel blue, for modifiers only a Verisium Alloy adds. */
+  --badge-alloy-bg: #16222e;
+  --badge-alloy-text: #8fb8e0;
 
   /* Shape */
   --radius-sm: 2px;
